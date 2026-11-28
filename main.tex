@@ -13,6 +13,9 @@
 \usepackage[scaled=0.92]{helvet}
 \usepackage{courier}
 \usepackage[ruled,vlined,french,onelanguage]{algorithm2e}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage[most]{tcolorbox}
 \usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
 
 % --- francisation sans babel (pour compiler sur une installation minimale) ---
@@ -41,12 +44,18 @@
 \newcommand{\dd}{\mathrm{d}}
 \newcommand{\Om}{\Omega_e}
 \newcommand{\mode}[1]{\textsf{#1}}
+\newcommand{\vstd}{\textsf{standard}}
+\newcommand{\vreset}{\textsf{reset seul}}
+\newcommand{\vcomp}{\textsf{complète}}
 \theoremstyle{definition}
 \newtheorem{remarque}{Remarque}
+\newtcolorbox{idee}{colback=blue!4,colframe=blue!45!black,fonttitle=\bfseries,title={L'idée en bref},left=2mm,right=2mm,top=1mm,bottom=1mm}
+\newtcolorbox{retenir}{colback=green!5,colframe=green!35!black,fonttitle=\bfseries,title={À retenir},left=2mm,right=2mm,top=1mm,bottom=1mm}
+\newtcolorbox{piege}{colback=red!4,colframe=red!50!black,fonttitle=\bfseries,title={Piège à éviter},left=2mm,right=2mm,top=1mm,bottom=1mm}
 
-\title{Estimation d'état pour la navigation inertielle sur Terre ronde\\[0.3em]
-\large Filtre de Kalman invariant, filtrage particulaire et estimateur à énergie minimale}
-\author{Note de travail}
+\title{Estimation d'état et mesure d'incertitude\\pour la navigation inertielle aidée par GPS\\[0.4em]
+\large Analyse comparée de quatre familles d'estimateurs}
+\author{}
 \date{28 novembre 2026}
 
 \begin{document}
@@ -57,32 +66,115 @@
 \end{center}
 
 \begin{abstract}
-Cette note présente et compare trois familles d'estimateurs sur le problème de navigation inertielle en repère ECEF (Terre sphérique en rotation, gravité dépendant de la position, 15 états)~: un filtre de Kalman étendu invariant sur $\SEt\times\RR^6$, un filtre particulaire Rao-Blackwellisé qui approche la loi conditionnelle (point de vue de Zakai), et un estimateur à horizon glissant à énergie minimale (point de vue de Mortensen) avec des pertes de mesure quadratique, de Huber, $\ell_1$ ou de Cauchy. Chaque estimateur fournit une mesure d'incertitude~: covariance, loi échantillonnée, ou hessienne et sous-niveaux de la fonction valeur. Trois enseignements ressortent des essais numériques. Une fois le cap aligné, les trois estimateurs sont équivalents en précision et en cohérence, et le filtre invariant est vingt fois moins coûteux. Pendant l'alignement, la loi du cap n'est pas gaussienne~; le profil de la fonction valeur de Mortensen reproduit alors la loi obtenue par filtrage particulaire. Enfin, à la mise à jour du filtre invariant, la relinéarisation de la mesure et le changement de carte (\emph{reset}) sont deux effets de non-commutativité du même ordre~: appliquer le second sans le premier dégrade le filtre. Une quatrième approche, un observateur de Kazantzis--Kravaris--Luenberger dont l'application $T$ est explicite, est explorée en section~\ref{sec:kkl}~: elle fournit une vraisemblance en forme close et reproduit la loi particulaire pendant l'alignement, à condition de placer les biais dans l'état.
+Ce rapport compare quatre familles d'estimateurs pour la navigation inertielle aidée par GPS, sur un modèle à 15 états en repère terrestre (Terre sphérique en rotation, gravité dépendant de la position)~: un filtre de Kalman étendu invariant, un filtre particulaire Rao-Blackwellisé, un estimateur à horizon glissant à énergie minimale et un observateur de Kazantzis--Kravaris--Luenberger (KKL). Chaque estimateur est jugé sur sa précision, sur son coût, et surtout sur la \emph{cohérence} de l'incertitude qu'il annonce. Quatre résultats se dégagent. En vol établi, le filtre de Kalman invariant est aussi précis et aussi cohérent que les méthodes qui calculent la loi complète de l'état, pour un coût vingt fois moindre. Pendant l'alignement, tant que le cap est incertain de plusieurs dizaines de degrés, la loi de l'état n'est pas gaussienne et le filtre de Kalman devient trop confiant~; un observateur KKL, dont l'application de changement de coordonnées est ici explicite, fournit alors la bonne loi à faible coût, à condition d'estimer les biais en même temps que l'attitude. La mise à jour du filtre de Kalman fait intervenir deux corrections géométriques qui vont ensemble~: n'appliquer que l'une des deux dégrade le filtre. Enfin, enchaîner l'observateur KKL pendant l'alignement puis le filtre de Kalman en vol donne, sur 30 réalisations, une incertitude correcte dans toutes les phases de vol, coupure GPS comprise. Le rapport se termine par des recommandations et par leur domaine de validité.
 \end{abstract}
 
 \tableofcontents
 
 %======================================================================
-\section{Objet et périmètre}
+\section{Introduction}\label{sec:intro}
 %======================================================================
 
-L'objectif est d'évaluer, sur le système de navigation de l'article en préparation, ce que l'on peut obtenir avec des filtres non linéaires qui ne se réduisent pas à un filtre de Kalman étendu. Le cahier des charges impose que chaque estimateur fournisse une \emph{mesure d'incertitude}~: une covariance dans le cas gaussien, et un objet qui garde un sens quand la loi ne l'est plus.
+\subsection{Le problème}
 
-Trois familles sont étudiées.
+
+Un véhicule porte une \emph{centrale inertielle}~: des gyromètres, qui mesurent sa vitesse de rotation, et des accéléromètres, qui mesurent son accélération. En intégrant ces mesures, on reconstruit son orientation, sa vitesse et sa position. C'est la navigation inertielle.
+
+Le défaut de la méthode est qu'elle \emph{dérive}. Chaque capteur a une petite erreur constante, son \emph{biais}, et l'intégration accumule cette erreur~: après quelques minutes sans aide, la position est fausse de plusieurs centaines de mètres. On corrige donc régulièrement avec une mesure extérieure, ici la position GPS, qui est bruitée mais ne dérive pas.
+
+Un \emph{filtre} (ou estimateur, ou observateur) est l'algorithme qui marie les deux sources. Il doit répondre à deux questions~:
 \begin{enumerate}
-\item Un \textbf{filtre de Kalman étendu invariant}, qui sert de référence gaussienne (section~\ref{sec:ekf}).
-\item Un \textbf{filtre particulaire Rao-Blackwellisé}, approximation de l'équation de Fokker--Planck suivie de la formule de Bayes, c'est-à-dire de l'équation de Zakai pour des mesures discrètes (section~\ref{sec:pf}).
-\item Un \textbf{estimateur à horizon glissant à énergie minimale}, version discrète sur fenêtre de l'estimateur de Mortensen, avec plusieurs pertes de mesure (section~\ref{sec:mhe}).
+\item Où est le véhicule, comment est-il orienté, et que valent les biais~?
+\item Quelle confiance accorder à cette réponse~?
 \end{enumerate}
+La seconde question est aussi importante que la première. Un filtre qui annonce une erreur de 1~m alors qu'elle est de 50~m est dangereux, même si un autre jour il tombe juste. Tout ce document juge donc les filtres sur leur précision \emph{et} sur l'honnêteté de l'incertitude qu'ils annoncent.
 
-Une quatrième approche, de nature différente, est explorée à part~: un \textbf{observateur de Kazantzis--Kravaris--Luenberger} (KKL), dont la section~\ref{sec:kkl} présente la construction, les essais et l'intérêt pour ce problème.
+Trois situations rendent le problème difficile, et reviennent tout au long du texte.
+\begin{itemize}
+\item \textbf{L'alignement.} Au démarrage, on connaît mal l'orientation, surtout le cap (la direction horizontale vers laquelle pointe le véhicule). Le cap ne devient observable que lorsque le véhicule accélère.
+\item \textbf{La coupure GPS.} Sans mesure extérieure, l'erreur grandit, et le filtre doit le savoir.
+\item \textbf{Les mesures aberrantes.} Un point GPS faux de 300~m ne doit pas entraîner l'estimée.
+\end{itemize}
 
-\paragraph{Simplifications par rapport à l'article.} Les biais sont traités de façon additive~: le groupe tangent $\mathbf{G_T}$ et l'entrée virtuelle de position ne sont pas implémentés. La Terre est sphérique. Le temps est discret, au pas de la centrale inertielle, et la vérité simulée \emph{est} ce modèle discret~: tous les estimateurs disposent donc du bon modèle et des bonnes statistiques de bruit.
+\subsection{Questions posées et critères}
 
-\paragraph{Statut des résultats.} Tous les énoncés de la section~\ref{sec:resultats} sont des observations numériques. Sauf mention contraire, chaque scénario correspond à une seule réalisation des bruits~; seule la comparaison du tableau~\ref{tab:graines} est moyennée sur plusieurs tirages.
+Le rapport cherche à répondre à cinq questions.
+\begin{enumerate}
+\item En vol établi, un filtre de Kalman suffit-il, ou gagne-t-on à utiliser des méthodes plus riches~?
+\item Que sait-on réellement du cap pendant l'alignement, et quel estimateur le décrit correctement~?
+\item Comment écrire la mise à jour d'un filtre de Kalman sur un groupe de Lie pour que sa covariance reste juste~?
+\item Que devient l'incertitude annoncée en présence de mesures aberrantes~?
+\item Peut-on combiner un estimateur d'alignement et un filtre de vol sans perdre en qualité~?
+\end{enumerate}
+Trois critères servent à juger un estimateur~: sa \emph{précision} (l'erreur commise), sa \emph{cohérence} (l'incertitude annoncée correspond-elle à l'erreur commise~?) et son \emph{coût} de calcul. La cohérence est le critère principal~: on exige de chaque estimateur une mesure d'incertitude, qui est une covariance quand la loi est gaussienne, et un objet qui garde un sens quand elle ne l'est plus.
+
+\subsection{Principaux résultats}
+
+\begin{retenir}
+\begin{enumerate}
+\item \textbf{En vol établi, un filtre de Kalman invariant suffit.} Il est aussi précis et aussi cohérent que le filtre particulaire et que l'estimateur à horizon glissant, pour un coût vingt fois moindre (section~\ref{sec:res-vol}).
+\item \textbf{Pendant l'alignement, la loi du cap n'est pas gaussienne.} Le filtre particulaire, le profil de la fonction valeur et l'observateur KKL s'accordent sur cette loi~; le filtre de Kalman, lui, est trop confiant (section~\ref{sec:res-alignement}).
+\item \textbf{L'observateur KKL est un bon estimateur d'alignement.} Son application $T$ est explicite pour ce système, sa mesure d'incertitude est exacte vis-à-vis du bruit de mesure, et il n'a besoin d'aucune initialisation. Les biais doivent être estimés avec l'attitude~: une cascade sous-estime l'incertitude d'un facteur deux (section~\ref{sec:res-alignement}).
+\item \textbf{La mise à jour du filtre de Kalman demande deux corrections géométriques, ensemble.} En appliquer une seule est pire que n'en appliquer aucune (section~\ref{sec:res-maj}).
+\item \textbf{Contre les mesures aberrantes, borner l'influence ne suffit pas.} Les pertes convexes préservent la précision mais faussent la covariance (section~\ref{sec:res-aberrant}).
+\item \textbf{L'enchaînement KKL puis filtre de Kalman est cohérent du début à la fin du vol,} sur 30 réalisations, là où le filtre de Kalman seul reste trop confiant (section~\ref{sec:enchainement}).
+\end{enumerate}
+\end{retenir}
+
+\subsection{Périmètre, hypothèses et niveau de preuve}
+
+\paragraph{Modèle.} Les biais des capteurs sont traités de façon additive, la Terre est sphérique, et le temps est discret, au pas de la centrale inertielle. Une représentation des biais dans un groupe tangent n'est pas étudiée.
+
+\paragraph{Simulation.} Tous les résultats sont numériques. La vérité simulée est exactement le modèle discret utilisé par les estimateurs, qui disposent donc du bon modèle et des bonnes statistiques de bruit. Les caractéristiques des capteurs sont données au tableau~\ref{tab:params}.
+
+\paragraph{Niveau de preuve.} Tous les résultats n'ont pas le même poids statistique. Le tableau~\ref{tab:preuve} indique, pour chacun, le nombre de réalisations des bruits sur lequel il repose.
+
+\begin{table}[!htbp]
+\centering
+\caption{Niveau de preuve des résultats.}\label{tab:preuve}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{8.2cm}>{\raggedright\arraybackslash}p{6.6cm}@{}}
+\toprule
+Résultat & Appui\\
+\midrule
+Équivalence des estimateurs en vol établi (\ref{sec:res-vol}) & 1 réalisation\\
+Loi du cap pendant l'alignement (\ref{sec:res-alignement}) & 1 réalisation par cas\\
+Mise à jour à un pas (\ref{sec:res-maj}) & loi exacte, $10^6$ tirages, 4 cas\\
+Mise à jour sur un vol complet (\ref{sec:res-maj}) & 20 réalisations\\
+Mesures aberrantes (\ref{sec:res-aberrant}) & 1 réalisation\\
+Enchaînement alignement puis vol (\ref{sec:enchainement}) & 30 réalisations\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Lexique}
+
+\begin{center}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{3.7cm}>{\raggedright\arraybackslash}p{11.3cm}@{}}
+\toprule
+Terme & Sens dans ce document\\
+\midrule
+État & Ce que l'on cherche~: attitude, vitesse, position, biais des deux capteurs (15 nombres).\\
+Attitude, cap & L'orientation du véhicule~; le cap en est la composante horizontale.\\
+Biais & Erreur constante d'un capteur, inconnue, à estimer.\\
+A priori, a posteriori & Ce que l'on sait avant une mesure, et après l'avoir prise en compte.\\
+Covariance $P$ & Tableau qui résume l'incertitude~: la racine d'un terme diagonal est un écart-type.\\
+Carte d'erreur & Le système de coordonnées dans lequel on exprime l'écart entre l'état vrai et l'état estimé.\\
+Innovation & Écart entre la mesure reçue et la mesure que le filtre attendait.\\
+Cohérence & Un filtre est cohérent si l'incertitude qu'il annonce correspond à l'erreur qu'il commet réellement.\\
+NEES & Indicateur de cohérence~: erreur au carré divisée par la covariance annoncée. Il vaut 15 en moyenne pour un filtre cohérent à 15 états. Très au-dessus~: le filtre est trop confiant.\\
+Réalisation & Un tirage des bruits. Un résultat sérieux se moyenne sur plusieurs réalisations.\\
+Point aberrant & Mesure très fausse, qui ne suit pas le bruit habituel.\\
+Reset & Recalcul de la covariance après avoir déplacé l'estimée, pour l'exprimer dans la nouvelle carte.\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Organisation du rapport}
+
+La section~\ref{sec:systeme} décrit le modèle et la façon dont les estimateurs sont évalués. La section~\ref{sec:cadre} situe les quatre familles les unes par rapport aux autres. Les sections~\ref{sec:ekf} à~\ref{sec:kkl} les décrivent une à une~; chacune commence par un encadré «~L'idée en bref~», lisible sans les équations. La section~\ref{sec:resultats} présente les résultats, question par question. La section~\ref{sec:reco} donne les recommandations, et la section~\ref{sec:validite} leur domaine de validité. Le lecteur pressé peut lire cette introduction puis la section~\ref{sec:reco}.
 
 %======================================================================
-\section{Le système}
+\section{Modèle et dispositif d'évaluation}\label{sec:systeme}
 %======================================================================
 
 \subsection{Modèle en repère ECEF}
@@ -141,9 +233,53 @@ Dans cette carte, la jacobienne de la mesure~\eqref{eq:mesure} au point $\eps=0$
 H(\Xh)=\begin{bmatrix}0 & M_v\Rh & M_p\Rh & 0 & 0\end{bmatrix}.
 \end{equation}
 
+\subsection{Scénarios d'essai}\label{sec:scenarios}
+
+La trajectoire dure 600~s~: 60~s à l'arrêt à $45^\circ$ de latitude, une accélération jusqu'à 70~m/s en 40~s, une montée à environ 620~m, puis deux virages de $90^\circ$ à 220~s et 380~s. Les paramètres sont rassemblés au tableau~\ref{tab:params}. Trois configurations sont utilisées.
+\begin{itemize}
+\item \textbf{Scénario A, nominal.} Bruits gaussiens, cap initial incertain de $30^\circ$, GPS coupé de 150~s à 450~s.
+\item \textbf{Scénario B, mesures aberrantes.} Sans coupure~; après le décollage, chaque point GPS est décalé avec probabilité 0,12 de 100 à 400~m dans une direction aléatoire.
+\item \textbf{Alignement difficile.} Cap initial incertain de $45^\circ$, avec ou sans coupure GPS selon l'essai.
+\end{itemize}
+
+\begin{table}[!htbp]
+\centering
+\caption{Paramètres des essais.}\label{tab:params}
+\begin{tabular}{@{}p{3.2cm}p{11.3cm}@{}}
+\toprule
+Centrale inertielle & 10~Hz~; bruit blanc $0{,}1^\circ$/h et $0{,}1$~mg par échantillon\\
+Biais & tirés selon $\cN(0,(10^\circ/\mathrm h)^2)$ et $\cN(0,(1\ \mathrm{mg})^2)$, marche aléatoire lente\\
+GPS & toutes les 5~s, $\sigma=10$~m\\
+Vitesse nulle & toutes les 5~s avant le décollage, $\sigma=1$~km/h\\
+A priori & roulis et tangage $1^\circ$, cap $30^\circ$, vitesse 5~m/s, position 50~m, biais comme ci-dessus\\
+Particulaire & $N=3000$ (scénarios A et B), $N=20\,000$ (loi du cap)\\
+Horizon glissant & fenêtre de 12 époques (60~s), au plus 4 itérations par époque\\
+Pertes robustes & seuil $c=3$~; mélange~: $\pi=0{,}12$, $k=30$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Critères d'évaluation}\label{sec:criteres}
+
+Tous les estimateurs sont comparés dans une même carte d'erreur~: l'erreur d'attitude exprimée en repère véhicule, puis les erreurs additives de vitesse, de position et de biais. On note $e\in\RR^{15}$ cette erreur et $P$ la covariance annoncée, exprimée dans la même carte.
+
+\paragraph{Cohérence.} L'indicateur est l'erreur normalisée au carré, ou NEES,
+\begin{equation}
+\mathrm{NEES}=e^\T P^{-1}e ,
+\end{equation}
+dont l'espérance vaut 15 si la covariance annoncée est la bonne. Une valeur moyenne très supérieure à 15 signale un estimateur trop confiant. Pour le cap seul, on utilise le carré de l'erreur de cap divisée par l'écart-type annoncé, dont l'espérance vaut 1.
+
+\paragraph{Référence.} Quand la loi de l'état n'est pas gaussienne, la référence est la loi a posteriori calculée par le filtre particulaire avec un grand nombre de particules.
+
+\paragraph{Réalisations.} Une réalisation est un tirage des bruits et de l'erreur initiale. Quand un résultat est moyenné sur plusieurs réalisations, il est donné avec son erreur standard.
+
 %======================================================================
-\section{Trois points de vue sur le filtrage}\label{sec:cadre}
+\section{Quatre façons de poser le problème}\label{sec:cadre}
 %======================================================================
+
+\begin{idee}
+Il y a quatre façons de répondre à la question «~que sait-on de l'état~?~». On peut calculer \emph{toute la loi de probabilité} de l'état (point de vue de Zakai)~: c'est la réponse complète, mais elle est coûteuse. On peut chercher \emph{la trajectoire la plus plausible}, celle qui explique les mesures avec les plus petites perturbations (point de vue de Mortensen). On peut résumer ce que l'on sait par \emph{une estimée et une gaussienne} (filtre de Kalman), ce qui est une simplification du point de vue précédent. On peut enfin transformer le problème pour que les mesures entrent dans un \emph{filtre linéaire}, et reporter toute la difficulté dans un changement de coordonnées (observateur KKL).
+\end{idee}
 
 \subsection{Loi conditionnelle~: Zakai, Fokker--Planck et Bayes}
 
@@ -179,19 +315,25 @@ Pour $\psi$ quadratique on retrouve un gain de Kalman avec $P=(\nabla^2V)^{-1}$~
 
 \subsection{Troncature gaussienne}
 
-Le filtre de Kalman étendu est la troncature à l'ordre deux de l'approche de Mortensen~: on impose $V(t,x)\approx\tfrac12\,\eps^\T P(t)^{-1}\eps$ avec $x=\Xh(t)\bp\eps$, et~\eqref{eq:hjb} se réduit à une équation de Riccati. Sur un groupe de Lie, cette troncature est le filtre à énergie minimale optimal au second ordre de~\cite{zamani,saccon}. Les trois estimateurs de cette note ne sont donc pas des approches concurrentes, mais trois niveaux d'approximation du même objet (tableau~\ref{tab:familles}).
+Le filtre de Kalman étendu est la troncature à l'ordre deux de l'approche de Mortensen~: on impose $V(t,x)\approx\tfrac12\,\eps^\T P(t)^{-1}\eps$ avec $x=\Xh(t)\bp\eps$, et~\eqref{eq:hjb} se réduit à une équation de Riccati. Sur un groupe de Lie, cette troncature est le filtre à énergie minimale optimal au second ordre de~\cite{zamani,saccon}. Le filtre de Kalman n'est donc pas une approche concurrente des deux précédentes~: c'est leur approximation la plus économe.
 
-\begin{table}[h]
+\subsection{Immersion dans un filtre linéaire}
+
+Un observateur de Kazantzis--Kravaris--Luenberger~\cite{kk,andrieupraly} procède autrement. Il cherche une application injective $T$ telle que $z=T(x)$ obéisse à une dynamique linéaire stable pilotée par les mesures, $\dot z=Az+By$. On fait tourner ce filtre linéaire, puis on retrouve l'état en inversant $T$. Rien n'est linéarisé, et aucun état initial n'est nécessaire. En contrepartie, il faut savoir calculer $T$~; la section~\ref{sec:kkl} montre que c'est possible ici, et que le bruit de mesure se propage alors exactement.
+
+Le tableau~\ref{tab:familles} résume ce que chaque famille propage et la mesure d'incertitude qu'elle fournit.
+
+\begin{table}[!htbp]
 \centering
-\caption{Les familles d'estimateurs.}\label{tab:familles}
-\begin{tabular}{@{}>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}p{4.6cm}>{\raggedright\arraybackslash}p{6.1cm}@{}}
+\caption{Les quatre familles d'estimateurs.}\label{tab:familles}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{3.5cm}>{\raggedright\arraybackslash}p{4.9cm}>{\raggedright\arraybackslash}p{6.0cm}@{}}
 \toprule
 Estimateur & Ce qui est propagé & Mesure d'incertitude\\
 \midrule
-EKF invariant & $\Xh$ et $P$ ($15\times15$) & covariance $P$\\
-Particulaire Rao-Blackwellisé & $N$ particules $(R_i,b_{\omega,i})$, un Kalman $9\times9$ par particule & loi a posteriori échantillonnée~: covariance, quantiles\\
-Horizon glissant (Mortensen) & trajectoire sur une fenêtre, coût d'arrivée gaussien & hessienne de $V$ (Laplace) et sous-niveaux de $V$\\
-Observateur KKL (section~\ref{sec:kkl}) & moyennes exponentielles $z$ des sorties, application $T$ & vraisemblance gaussienne en $z$, loi non gaussienne de l'état\\
+EKF invariant & une estimée et une covariance $15\times15$ & covariance $P$\\
+Particulaire Rao-Blackwellisé & $N$ particules d'attitude et de biais gyrométrique, un Kalman $9\times9$ par particule & loi a posteriori échantillonnée~: covariance, quantiles\\
+Horizon glissant à énergie minimale & une trajectoire sur une fenêtre, un coût d'arrivée gaussien & hessienne et sous-niveaux de la fonction valeur\\
+Observateur KKL & des moyennes exponentielles $z$ des mesures, et l'application $T$ & vraisemblance gaussienne exacte en $z$, loi non gaussienne de l'état, test du $\chi^2$\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -200,6 +342,10 @@ Observateur KKL (section~\ref{sec:kkl}) & moyennes exponentielles $z$ des sortie
 \section{Filtre de Kalman étendu invariant}\label{sec:ekf}
 %======================================================================
 
+\begin{idee}
+Le filtre suit \emph{une seule hypothèse}, l'état estimé, entourée d'un nuage gaussien décrit par la covariance $P$. Entre deux mesures, il fait avancer l'hypothèse avec le modèle et laisse le nuage grossir. À chaque mesure, il déplace l'hypothèse vers ce que dit la mesure et resserre le nuage. Le mot «~invariant~» désigne le choix des coordonnées de l'erreur~: on la mesure dans le repère du véhicule, ce qui rend son évolution presque indépendante de l'état. C'est ce choix qui rend le filtre fiable même avec de grandes erreurs.
+\end{idee}
+
 \subsection{Propagation}
 
 L'erreur est supposée gaussienne dans la carte, $X=\Xh\bp\eps$ avec $\eps\sim\cN(0,P)$. À chaque pas inertiel,
@@ -207,11 +353,11 @@ L'erreur est supposée gaussienne dans la carte, $X=\Xh\bp\eps$ avec $\eps\sim\c
 \Xh\leftarrow\Phi(\Xh,\omega,a),\qquad P\leftarrow FPF^\T+Q.
 \end{equation}
 
-\subsection{Mise à jour et non-commutativité}\label{sec:noncommut}
+\subsection{Mise à jour~: deux corrections géométriques}\label{sec:noncommut}
 
-Deux effets de non-commutativité interviennent à la mise à jour. Ils sont du même ordre et doivent être traités ensemble.
+Sur un groupe de Lie, les opérations ne commutent pas, et deux effets apparaissent à la mise à jour. Ils sont du même ordre de grandeur et doivent être traités ensemble.
 
-\paragraph{Effet 1~: la mesure n'est pas linéaire dans la carte.} D'après~\eqref{eq:boxplus-detail}, pour le GPS,
+\paragraph{Première correction~: relinéariser la mesure.} D'après~\eqref{eq:boxplus-detail}, la mesure GPS s'écrit exactement
 \begin{equation}\label{eq:mesure-exacte}
 y-\hat p=\Rh\,\Jl(\eps_R)\,\eps_p+n=\Rh\bigl(\eps_p+\tfrac12\,\eps_R\times\eps_p+\dots\bigr)+n .
 \end{equation}
@@ -220,13 +366,13 @@ La jacobienne~\eqref{eq:H} néglige le terme $\tfrac12\eps_R\times\eps_p$. On re
 H_\delta=H(\Xh\bp\delta)\,\Jr(\delta),\qquad \Jr(\delta)=\mathrm{diag}\bigl(\Jr^{\SEt}(\delta_T),\,I_6\bigr),\qquad
 \Jr^{\SEt}(\delta_T)=\sum_{k\ge0}\frac{(-1)^k}{(k+1)!}\,\mathrm{ad}_{\delta_T}^k ,
 \end{equation}
-et l'on itère (Gauss--Newton sur le maximum a posteriori, c'est-à-dire un EKF itéré)
+et l'on itère, ce qui revient à une méthode de Gauss--Newton sur le maximum a posteriori~:
 \begin{equation}\label{eq:iter}
 K_\delta=PH_\delta^\T\bigl(H_\delta PH_\delta^\T+R\bigr)^{-1},\qquad
 \delta\leftarrow K_\delta\bigl(y-h(\Xh\bp\delta)+H_\delta\,\delta\bigr).
 \end{equation}
 
-\paragraph{Effet 2~: la carte change.} Après $\Xh^+=\Xh\bp\delta$, l'erreur s'exprime dans la carte centrée en $\Xh^+$. Si $\eps=\delta+\xi$ dans l'ancienne carte, alors $\eps^+=\Jr(\delta)\,\xi+O(|\xi|^2)$ dans la nouvelle, d'où le \emph{reset}
+\paragraph{Seconde correction~: changer de carte.} Après $\Xh^+=\Xh\bp\delta$, l'erreur doit être exprimée dans la carte centrée sur la nouvelle estimée. Si $\eps=\delta+\xi$ dans l'ancienne carte, alors $\eps^+=\Jr(\delta)\,\xi+O(|\xi|^2)$ dans la nouvelle. La covariance doit donc être transportée, opération appelée \emph{reset}~:
 \begin{equation}\label{eq:reset}
 \bar P=(I-K_\delta H_\delta)\,P\,(I-K_\delta H_\delta)^\T+K_\delta RK_\delta^\T,\qquad
 P^+=\Jr(\delta)\,\bar P\,\Jr(\delta)^\T .
@@ -234,20 +380,21 @@ P^+=\Jr(\delta)\,\bar P\,\Jr(\delta)^\T .
 
 \paragraph{Les deux ensemble.} En notant $H_+=H(\Xh^+)$, les relations~\eqref{eq:Hdelta} et~\eqref{eq:reset} donnent
 \begin{equation}\label{eq:info}
-P^+=\Bigl(\Jr(\delta)^{-\T}P^{-1}\Jr(\delta)^{-1}+H_+^\T R^{-1}H_+\Bigr)^{-1} :
+P^+=\Bigl(\Jr(\delta)^{-\T}P^{-1}\Jr(\delta)^{-1}+H_+^\T R^{-1}H_+\Bigr)^{-1} ,
 \end{equation}
-l'a priori est transporté dans la nouvelle carte, où la mesure est linéarisée au bon point. L'algorithme~\ref{alg:maj} résume la procédure.
+ce qui s'interprète simplement~: l'a priori est transporté dans la nouvelle carte, et la mesure y est linéarisée au bon point. L'algorithme~\ref{alg:maj} résume la procédure.
 
-\paragraph{Pourquoi pas un seul des deux.} Dans l'ancienne carte, la vraie loi a posteriori porte une corrélation $\xi_p\approx+\tfrac12\,\delta_p\times\xi_R$ issue du terme d'ordre deux de~\eqref{eq:mesure-exacte}~; le reset introduit $-\tfrac12\,\delta_p\times\xi_R$ qui la compense. Si l'on garde la jacobienne~\eqref{eq:H} et que l'on applique seulement le reset, cette corrélation n'est pas compensée~: le filtre voit une corrélation position--cap fictive, qu'il exploite aux mises à jour suivantes. Trois modes sont donc comparés dans la suite~:
+\paragraph{Pourquoi les deux corrections vont ensemble.} Dans l'ancienne carte, la loi a posteriori exacte porte une corrélation $\xi_p\approx+\tfrac12\,\delta_p\times\xi_R$, qui vient du terme d'ordre deux de~\eqref{eq:mesure-exacte}. Le changement de carte introduit $-\tfrac12\,\delta_p\times\xi_R$, qui la compense. Si l'on garde la jacobienne~\eqref{eq:H} et que l'on applique seulement le reset, cette compensation n'a pas lieu~: le filtre croit à une corrélation entre position et cap qui n'existe pas, et l'exploite aux mises à jour suivantes. Le rôle du reset et de la géométrie de la mise à jour est discuté dans~\cite{ge-note,ge-leftright}.
+
+Trois variantes de mise à jour sont comparées dans la suite.
 \begin{itemize}
-\item \mode{aucun}~: jacobienne~\eqref{eq:H} en $\eps=0$, pas de reset (filtre invariant standard~\cite{barrau})~;
-\item \mode{reset seul}~: jacobienne~\eqref{eq:H}, puis $P^+=\Jr(\delta)\bar P\Jr(\delta)^\T$~;
-\item \mode{les deux}~: itération~\eqref{eq:iter} puis reset~\eqref{eq:reset}.
+\item \textbf{Variante \vstd{}}~: jacobienne~\eqref{eq:H} en $\eps=0$, pas de reset. C'est le filtre invariant usuel~\cite{barrau}.
+\item \textbf{Variante \vreset{}}~: jacobienne~\eqref{eq:H}, puis $P^+=\Jr(\delta)\bar P\Jr(\delta)^\T$.
+\item \textbf{Variante \vcomp{}}~: itération~\eqref{eq:iter}, puis reset~\eqref{eq:reset}.
 \end{itemize}
-Le rôle du reset et de la géométrie de la mise à jour dans les filtres sur variétés est discuté dans~\cite{ge-note,ge-leftright}.
 
 \begin{algorithm}[t]
-\caption{Mise à jour de l'EKF invariant, mode \mode{les deux}}\label{alg:maj}
+\caption{Mise à jour de l'EKF invariant, variante \vcomp{}}\label{alg:maj}
 \KwIn{$\Xh$, $P$, mesure $y$ de covariance $R$}
 $\delta\leftarrow0$\;
 \Repeat{convergence de $\delta$}{
@@ -260,12 +407,16 @@ $\bar P\leftarrow(I-K_\delta H_\delta)P(I-K_\delta H_\delta)^\T+K_\delta RK_\del
 $\Xh\leftarrow\Xh\bp\delta$,\quad $P\leftarrow\Jr(\delta)\,\bar P\,\Jr(\delta)^\T$\;
 \end{algorithm}
 
-\begin{remarque}[Ce que le mode \mode{les deux} ne corrige pas]\label{rem:ordre2}
-Le mode \mode{les deux} est cohérent au premier ordre en $\delta$, pas exact. Prenons un a priori isotrope et indépendant, $\eps_p\sim\cN(0,\sigma_p^2I)$, $\eps_R\sim\cN(0,\sigma_R^2)$ sur le cap, et une mesure de position très précise. Le long de la vallée $\Jl(\theta)\eps_p=d$, le coût exact est $|\Jl(\theta)^{-1}d|^2/(2\sigma_p^2)=|d|^2(1+\theta^2/12)/(2\sigma_p^2)$ pour $d$ horizontal, alors que la linéarisation en $\delta$ donne $|d|^2(1+\theta^2/4)/(2\sigma_p^2)$~: il manque le terme d'ordre deux de $\Jl^{-1}$. L'information de cap annoncée vaut donc $1/\sigma_R^2+|d|^2/(4\sigma_p^2)$ au lieu de $1/\sigma_R^2+|d|^2/(12\sigma_p^2)$. Vérification numérique (cas~1 du tableau~\ref{tab:unpas}, $\sigma_R=30^\circ$, $\sigma_p=50$~m, $|d|\approx56$~m)~: Gauss--Newton annonce $28{,}9^\circ$, la hessienne complète du coût donne $29{,}6^\circ$, et l'écart-type de la vraie loi a posteriori est $30{,}2^\circ$.
+\begin{piege}
+Appliquer le reset~\eqref{eq:reset} sans relinéariser la mesure. Le filtre croit alors, à tort, qu'une mesure de position lui a appris quelque chose sur le cap. Les deux corrections vont ensemble, ou aucune.
+\end{piege}
+
+\begin{remarque}[Limite de la variante \vcomp{}]\label{rem:ordre2}
+La variante \vcomp{} est exacte au premier ordre en $\delta$, pas au-delà. Prenons un a priori isotrope et indépendant, $\eps_p\sim\cN(0,\sigma_p^2I)$, $\eps_R\sim\cN(0,\sigma_R^2)$ sur le cap, et une mesure de position très précise. Le long de la vallée $\Jl(\theta)\eps_p=d$, le coût exact vaut $|\Jl(\theta)^{-1}d|^2/(2\sigma_p^2)=|d|^2(1+\theta^2/12)/(2\sigma_p^2)$ pour $d$ horizontal, alors que la linéarisation en $\delta$ donne $|d|^2(1+\theta^2/4)/(2\sigma_p^2)$~: il manque le terme d'ordre deux de $\Jl^{-1}$. L'information de cap annoncée vaut donc $1/\sigma_R^2+|d|^2/(4\sigma_p^2)$ au lieu de $1/\sigma_R^2+|d|^2/(12\sigma_p^2)$. Numériquement, pour $\sigma_R=30^\circ$, $\sigma_p=50$~m et $|d|\approx56$~m, Gauss--Newton annonce un écart-type de cap de $28{,}9^\circ$, la hessienne complète du coût donne $29{,}6^\circ$, et la vraie loi a posteriori $30{,}2^\circ$. L'effet est donc faible sur une mise à jour, mais il se cumule quand l'incertitude de cap est très grande.
 \end{remarque}
 
-\begin{remarque}[Groupe tangent]
-Avec la représentation de l'article, l'erreur vit dans l'algèbre de $\mathbf{G_T}$ et $\Jr$ devient le jacobien à droite du groupe tangent complet, biais compris. La structure~\eqref{eq:Hdelta}--\eqref{eq:reset} est inchangée.
+\begin{remarque}[Biais dans un groupe tangent]
+Si les biais sont représentés dans un groupe tangent plutôt que de façon additive, $\Jr$ devient le jacobien à droite du groupe complet, biais compris. La structure~\eqref{eq:Hdelta}--\eqref{eq:reset} est inchangée.
 \end{remarque}
 
 \subsection{Pertes de mesure robustes}\label{sec:pertes}
@@ -291,6 +442,10 @@ Pour Huber et $\ell_1$, la correction $K(y-h)$ est bornée~: l'injection de sort
 
 %======================================================================
 \section{Filtre particulaire Rao-Blackwellisé}\label{sec:pf}
+
+\begin{idee}
+Au lieu d'une seule hypothèse, le filtre en suit des \emph{milliers} à la fois, les particules. Chaque mesure donne une note à chaque particule~: celles qui expliquent mal la mesure disparaissent, celles qui l'expliquent bien se multiplient. Le nuage de particules dessine alors la loi de l'état, quelle que soit sa forme. «~Rao-Blackwellisé~» signifie que l'on ne tire au hasard que ce qui est vraiment non linéaire, l'attitude et le biais gyrométrique~; le reste est traité exactement par un petit filtre de Kalman attaché à chaque particule. C'est l'estimateur de référence de ce rapport~: coûteux, mais le plus proche de la vraie loi.
+\end{idee}
 %======================================================================
 
 \subsection{Structure conditionnellement linéaire}
@@ -333,7 +488,7 @@ m_i'=m_i+\Sigma_{m\chi}\Sigma^{-1}(\chi_i'-\chi_i).
 \begin{equation}
 h=\Bigl(\frac{4}{d+2}\Bigr)^{\frac1{d+4}}N^{-\frac1{d+4}},\quad d=6,\qquad\alpha=\sqrt{1-h^2},
 \end{equation}
-soit $\alpha\approx0{,}91$ pour $N=3000$. Ce choix est critique~: avec $\alpha=0{,}99$, le nuage s'appauvrit et la covariance devient très optimiste (section~\ref{sec:limites}).
+soit $\alpha\approx0{,}91$ pour $N=3000$. Ce choix est critique~: avec $\alpha=0{,}99$, le nuage s'appauvrit et la covariance devient très optimiste (dans le scénario~B, le NEES médian passe d'environ 25 pour $\alpha=0{,}9$ à 85 pour $\alpha=0{,}99$).
 
 \subsection{Bruit de mesure non gaussien}\label{sec:melange}
 
@@ -343,8 +498,16 @@ Pour des mesures aberrantes, le bruit GPS est modélisé par le mélange $(1-\pi
 
 L'estimée est la moyenne pondérée (moyenne de corde sur $\SO$). La covariance est la somme de la dispersion entre particules et de la moyenne des $C_i$. Tout quantile de toute fonction de l'état s'obtient par quantile pondéré~: c'est la mesure d'incertitude non gaussienne de cette famille.
 
+\begin{retenir}
+Le filtre particulaire donne la loi la plus fidèle, et il sert ici d'étalon. Il demande deux précautions sans lesquelles il échoue sur ce système~: appliquer les mesures très précises par petites étapes (recuit), et remettre de la diversité dans le nuage après chaque tri (régularisation).
+\end{retenir}
+
 %======================================================================
 \section{Estimateur à horizon glissant à énergie minimale}\label{sec:mhe}
+
+\begin{idee}
+À chaque mesure, on cherche la \emph{trajectoire récente} (ici, la dernière minute) qui explique le mieux les mesures, en supposant que les perturbations ont été aussi petites que possible. C'est un problème d'optimisation, résolu de nouveau à chaque mesure. L'incertitude se lit sur le coût~: si s'écarter un peu de la solution coûte cher, on est sûr de soi~; si le coût est presque plat, on ne l'est pas. L'intérêt de cette approche est de pouvoir changer librement la façon de pénaliser les écarts de mesure, donc de traiter des bruits non gaussiens.
+\end{idee}
 %======================================================================
 
 \subsection{Formulation}
@@ -387,200 +550,21 @@ par pénalisation du cap du dernier n\oe ud et continuation de proche en proche.
 
 \subsection{Coût d'arrivée}
 
-Quand la fenêtre glisse, le premier intervalle et ses mesures sont absorbés dans $(\bar x_0,P_0)$ par un pas d'EKF invariant en mode \mode{les deux}, avec les poids $w_j$ trouvés par la dernière résolution. L'information antérieure à la fenêtre est donc résumée par une gaussienne.
+Quand la fenêtre glisse, le premier intervalle et ses mesures sont absorbés dans $(\bar x_0,P_0)$ par un pas d'EKF invariant (variante \vcomp{} de la section~\ref{sec:noncommut}), avec les poids $w_j$ trouvés par la dernière résolution. L'information antérieure à la fenêtre est donc résumée par une gaussienne.
 
-%======================================================================
-\section{Résultats numériques}\label{sec:resultats}
-%======================================================================
+\begin{retenir}
+L'horizon glissant coûte vingt fois plus cher que le filtre de Kalman pour le même résultat en vol établi. Son intérêt est ailleurs~: il accepte n'importe quelle pénalité de mesure, et le profil de son coût donne une incertitude non gaussienne (section~\ref{sec:res-alignement}).
+\end{retenir}
 
-\subsection{Conditions d'essai}
-
-Les caractéristiques des capteurs sont celles de l'article (tableau~\ref{tab:params}). La trajectoire dure 600~s~: 60~s à l'arrêt à $45^\circ$ de latitude, accélération jusqu'à 70~m/s en 40~s, montée à environ 620~m, puis deux virages de $90^\circ$ à 220~s et 380~s.
-
-\begin{table}[h]
-\centering
-\caption{Paramètres des essais.}\label{tab:params}
-\begin{tabular}{@{}p{3.2cm}p{11.3cm}@{}}
-\toprule
-Centrale inertielle & 10~Hz~; bruit blanc $0{,}1^\circ$/h et $0{,}1$~mg par échantillon\\
-Biais & tirés selon $\cN(0,(10^\circ/\mathrm h)^2)$ et $\cN(0,(1\ \mathrm{mg})^2)$, marche aléatoire lente\\
-GPS & toutes les 5~s, $\sigma=10$~m\\
-Vitesse nulle & toutes les 5~s avant le décollage, $\sigma=1$~km/h\\
-A priori & roulis et tangage $1^\circ$, cap $30^\circ$, vitesse 5~m/s, position 50~m, biais comme ci-dessus\\
-Particulaire & $N=3000$ (scénarios A et B), $N=20\,000$ (loi du cap)\\
-Horizon glissant & fenêtre de 12 époques (60~s), au plus 4 itérations par époque\\
-Pertes robustes & seuil $c=3$~; mélange~: $\pi=0{,}12$, $k=30$\\
-\bottomrule
-\end{tabular}
-\end{table}
-
-Tous les estimateurs sont comparés dans une carte commune~: erreur d'attitude en repère corps, puis erreurs additives de vitesse, de position et de biais. L'indicateur de cohérence est le NEES, $e^\T P^{-1}e$, qui vaut 15 en moyenne si la covariance annoncée est la bonne.
-
-\subsection{Scénario A~: bruit gaussien, coupure GPS}
-
-Le GPS est coupé de 150~s à 450~s. Les trois estimateurs sont équivalents en précision et en cohérence (tableau~\ref{tab:A}, figure~\ref{fig:A})~; seul le coût de calcul les sépare. La figure~\ref{fig:capA} montre l'alignement en cap, seule phase où les lois diffèrent visiblement.
-
-\begin{table}[h]
-\centering
-\caption{Scénario A, une réalisation. La position est moyennée après $t=480$~s.}\label{tab:A}
-\begin{tabular}{@{}lcccc@{}}
-\toprule
-Estimateur & Cap final ($^\circ$) & Position RMS (m) & NEES moyen & Calcul (s)\\
-\midrule
-EKF invariant (\mode{les deux}) & 0,13 & 11,2 & 16,8 & 1,5\\
-Particulaire Rao-Blackwellisé & 0,32 & 11,6 & 11,6 & 33\\
-Horizon glissant $\ell_2$ & 0,14 & 11,3 & 16,1 & 26\\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\begin{figure}[!htbp]
-\centering
-\includegraphics[width=\textwidth]{figures/scenarioA.pdf}
-\caption{Scénario A. Erreurs (trait plein) et bornes à $3\sigma$ annoncées (tirets)~; la zone grise est la coupure GPS.}\label{fig:A}
-\end{figure}
-
-\begin{figure}[!htbp]
-\centering
-\includegraphics[width=0.75\textwidth]{figures/capA.pdf}
-\caption{Scénario A, erreur de cap pendant l'alignement~: quantiles à 95~\% du filtre particulaire et bornes gaussiennes à $\pm1{,}96\,\sigma$ des deux autres estimateurs.}\label{fig:capA}
-\end{figure}
-
-\subsection{Scénario B~: mesures GPS aberrantes}
-
-Après le décollage, chaque point GPS est décalé avec probabilité 0,12 de 100 à 400~m dans une direction aléatoire (14 points dans cette réalisation), sans coupure. Le tableau~\ref{tab:B} et la figure~\ref{fig:B} donnent les résultats.
-
-\begin{table}[h]
-\centering
-\caption{Scénario B, une réalisation. NEES attendu~: 15.}\label{tab:B}
-\small
-\begin{tabular}{@{}lcccc@{}}
-\toprule
-Estimateur & Position médiane (m) & NEES médian & NEES moyen & Calcul (s)\\
-\midrule
-EKF invariant, $\ell_2$ & 51,0 & 10\,163 & 19\,000 & 1,6\\
-EKF invariant, Huber & 9,5 & 26,5 & 39,1 & 1,3\\
-EKF invariant, Cauchy & 9,6 & 28,4 & 26,8 & 1,3\\
-Horizon glissant, Huber & 9,5 & 26,5 & 55,1 & 33\\
-Horizon glissant, $\ell_1$ & 9,5 & 68,7 & 198 & 44\\
-Horizon glissant, Cauchy & 9,3 & 24,8 & 23,8 & 37\\
-Particulaire, bruit en mélange & 8,2 & 20,6 & 18,2 & 33\\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\begin{figure}[!htbp]
-\centering
-\includegraphics[width=\textwidth]{figures/scenarioB.pdf}
-\caption{Scénario B. Les traits rouges verticaux marquent les mesures aberrantes.}\label{fig:B}
-\end{figure}
-
-Quatre observations.
-\begin{itemize}
-\item La perte quadratique est inutilisable~: chaque point aberrant déplace l'estimée de plusieurs dizaines de mètres, et la covariance annoncée n'a plus de sens.
-\item Les pertes convexes (Huber, $\ell_1$) ramènent l'erreur de position au niveau du bruit GPS, mais leur covariance est trop optimiste. Un point aberrant tire encore l'estimée comme une mesure à $c\,\sigma$, alors que le poids $w<1$ dit au filtre que la mesure est peu informative. Pour $\ell_1$, le poids $c/s$ dépasse 1 pour les petits résidus, et la covariance est mal définie même sans point aberrant.
-\item La perte de Cauchy fait mieux que Huber en cohérence, pour le même coût, sans atteindre la valeur attendue.
-\item Le filtre particulaire avec bruit en mélange est le plus précis et le plus cohérent~: il dispose du bon modèle de bruit et rejette les points aberrants par un vrai calcul bayésien.
-\end{itemize}
-
-\paragraph{Interaction avec le mode de mise à jour.} Ces chiffres sont obtenus avec le mode \mode{les deux}. Sur la même réalisation, avec le mode \mode{aucun} (dans l'EKF et dans le coût d'arrivée de l'horizon glissant), le NEES moyen valait 754 pour l'EKF $\ell_2$, 17,0 pour l'EKF de Cauchy et 17,2 pour l'horizon glissant de Cauchy. Le mode \mode{les deux} est donc ici moins cohérent en présence de points aberrants. L'explication la plus vraisemblable, non vérifiée, est qu'il extrait davantage d'information de chaque mesure, y compris d'une mesure fausse~: le premier point aberrant arrive à $t=70$~s, en plein alignement, quand l'incertitude de cap est grande et que la position informe fortement le cap.
-
-\subsection{Loi du cap pendant l'alignement}
-
-Avec un écart-type initial de cap de $45^\circ$, on examine la loi du cap à $t=70$~s, dix secondes après le début de l'accélération. La figure~\ref{fig:cap} compare l'histogramme pondéré du filtre particulaire, la densité $e^{-(V_{\mathrm{prof}}-V^*)}$ issue du profil~\eqref{eq:profil} calculé avec un estimateur à information complète depuis $t=0$, et les gaussiennes.
-
-\begin{figure}[t]
-\centering
-\includegraphics[width=\textwidth]{figures/loi_cap.pdf}
-\caption{Loi du cap à $t=70$~s. À gauche, les densités~; à droite, le profil de la fonction valeur et son approximation quadratique.}\label{fig:cap}
-\end{figure}
-
-\begin{table}[h]
-\centering
-\caption{Intervalle à 95~\% sur l'erreur de cap à $t=70$~s (une réalisation~; le vrai cap est en 0).}\label{tab:cap}
-\begin{tabular}{@{}lc@{}}
-\toprule
-Méthode & Intervalle ($^\circ$)\\
-\midrule
-Filtre particulaire & $[-91{,}4\,;\ 5{,}5]$\\
-Sous-niveau de $V$ & $[-82{,}4\,;\ 10{,}1]$\\
-Laplace (hessienne de $V$) & $[-75{,}0\,;\ -1{,}7]$\\
-EKF invariant, \mode{aucun} & $[-72{,}6\,;\ 3{,}3]$\\
-EKF invariant, \mode{les deux} & $[-107{,}3\,;\ -33{,}5]$\\
-\bottomrule
-\end{tabular}
-\end{table}
-
-Le profil de la fonction valeur se superpose à la loi particulaire, sur le système complet à 15 états. Il croît presque linéairement loin du minimum~: à $124^\circ$ du minimum il vaut environ 11 à 12, contre 22 pour son approximation quadratique. Les queues sont donc plus lourdes que celles des gaussiennes, et l'intervalle de Laplace exclut le vrai cap (tableau~\ref{tab:cap}). Le profil coûte une quarantaine de résolutions supplémentaires, sans tirage aléatoire ni réglage de noyau.
-
-Dans cette réalisation, l'EKF en mode \mode{les deux} est nettement faux~: c'est l'effet de la remarque~\ref{rem:ordre2}, accumulé sur les mises à jour au sol avec une très grande incertitude de cap.
-
-\subsection{Non-commutativité à la mise à jour}
-
-\paragraph{Expérience à un pas.} Une seule mesure GPS, un a priori gaussien dans la carte, et la loi a posteriori exacte obtenue par échantillonnage d'importance ($10^6$ tirages). Le tableau~\ref{tab:unpas} compare la covariance annoncée par chaque mode au vrai second moment de l'erreur autour de son estimée, dans la carte centrée en $\Xh^+$.
-
-\begin{table}[h]
-\centering
-\caption{Mise à jour à un pas. Le NEES est restreint à (cap, position)~; valeur attendue~: 4.}\label{tab:unpas}
-\begin{tabular}{@{}llccccc@{}}
-\toprule
- & & \multicolumn{2}{c}{$\sigma_{\text{cap}}$ ($^\circ$)} & \multicolumn{2}{c}{$\sigma_{p_y}$ (m)} & \\
-\cmidrule(lr){3-4}\cmidrule(lr){5-6}
-A priori & Mode & annoncé & vrai & annoncé & vrai & NEES\\
-\midrule
-1. Isotrope, cap $30^\circ$, & \mode{aucun} & 30,0 & 30,2 & 9,8 & 9,9 & 4,1\\
-\quad position 50~m & \mode{reset seul} & 30,0 & 30,2 & 14,9 & 9,9 & 6,2\\
- & \mode{les deux} & 28,9 & 30,2 & 9,8 & 9,9 & 4,2\\
-\addlinespace
-2. Position anisotrope & \mode{aucun} & 30,0 & 39,5 & 8,3 & 15,4 & 7,5\\
-\quad $(150,15,15)$~m & \mode{reset seul} & 30,0 & 39,5 & 33,1 & 15,4 & 20,6\\
- & \mode{les deux} & 13,7 & 13,9 & 9,7 & 9,8 & 4,0\\
-\addlinespace
-3. Idem, corrélation 0,8 & \mode{aucun} & 22,4 & 23,8 & 8,3 & 44,0 & 37,0\\
-\quad entre cap et $p_y$ & \mode{reset seul} & 22,4 & 23,8 & 27,7 & 44,0 & 10,1\\
- & \mode{les deux} & 8,9 & 9,0 & 9,8 & 9,8 & 4,0\\
-\addlinespace
-4. Reprise GPS, cap $1^\circ$, & \mode{aucun} & 1,00 & 0,98 & 9,8 & 9,9 & 4,0\\
-\quad $(200,50,30)$~m & \mode{reset seul} & 1,00 & 0,98 & 9,9 & 9,9 & 4,1\\
- & \mode{les deux} & 1,00 & 0,98 & 9,8 & 9,9 & 4,0\\
-\bottomrule
-\end{tabular}
-\end{table}
-
-Le cas~1 est dégénéré~: l'a priori étant isotrope, la loi de $\Jl(\eps_R)\eps_p$ ne dépend presque pas de $\eps_R$, la mesure n'apprend rien sur le cap, et le mode \mode{aucun} tombe juste par symétrie. Dès que l'a priori est anisotrope ou corrélé (cas~2 et~3), la mesure de position informe réellement le cap~: seul le mode \mode{les deux} le voit, et il reproduit la vraie covariance. Quand l'incertitude d'attitude est petite (cas~4), les trois modes coïncident.
-
-\paragraph{Scénario complet.} Le tableau~\ref{tab:graines} compare les trois modes sur 20 réalisations du scénario~A.
-
-\begin{table}[h]
-\centering
-\caption{Scénario A, 20 réalisations~: moyenne $\pm$ erreur standard, par phase de vol.}\label{tab:graines}
-\small
-\begin{tabular}{@{}lcccccc@{}}
-\toprule
-Mode & Sol & Alignement & Vol & Coupure & Reprise & Fin\\
- & 0--60~s & 60--120~s & 120--150~s & 150--450~s & 450--480~s & 480--600~s\\
-\midrule
-\multicolumn{7}{@{}l}{\emph{NEES (attendu~: 15)}}\\
-\mode{aucun} & $19{,}9\pm2{,}6$ & $108\pm72$ & $24{,}0\pm5{,}7$ & $27{,}8\pm5{,}3$ & $24{,}1\pm3{,}1$ & $17{,}7\pm1{,}4$\\
-\mode{reset seul} & $98\pm34$ & $516\pm236$ & $63\pm18$ & $55\pm14$ & $47\pm12$ & $29{,}0\pm5{,}7$\\
-\mode{les deux} & $20{,}7\pm2{,}4$ & $98\pm55$ & $34{,}8\pm9{,}8$ & $31{,}2\pm6{,}0$ & $25{,}0\pm3{,}4$ & $20{,}1\pm2{,}5$\\
-\addlinespace
-\multicolumn{7}{@{}l}{\emph{(Erreur de cap / $\sigma_{\text{cap}}$)$^2$ (attendu~: 1)}}\\
-\mode{aucun} & $1{,}3\pm0{,}5$ & $1{,}2\pm0{,}3$ & $1{,}2\pm0{,}4$ & $1{,}0\pm0{,}3$ & $1{,}4\pm0{,}4$ & $1{,}2\pm0{,}2$\\
-\mode{reset seul} & $41\pm17$ & $18{,}6\pm8{,}2$ & $3{,}4\pm1{,}5$ & $1{,}8\pm0{,}6$ & $3{,}3\pm1{,}1$ & $3{,}5\pm1{,}4$\\
-\mode{les deux} & $2{,}5\pm0{,}9$ & $1{,}3\pm0{,}3$ & $1{,}2\pm0{,}3$ & $0{,}9\pm0{,}3$ & $0{,}9\pm0{,}2$ & $1{,}0\pm0{,}2$\\
-\bottomrule
-\end{tabular}
-\end{table}
-
-Le reset seul est nettement mauvais dans toutes les phases. Les modes \mode{aucun} et \mode{les deux} ne sont pas séparés par ces 20 réalisations~: ce scénario réunit rarement une grande incertitude d'attitude et une grande correction anisotrope, seule situation où le tableau~\ref{tab:unpas} les distingue. Au sol, le mode \mode{les deux} est un peu trop confiant sur le cap, conformément à la remarque~\ref{rem:ordre2}.
-
-\clearpage
 %======================================================================
 \section{Observateur de Kazantzis--Kravaris--Luenberger}\label{sec:kkl}
 %======================================================================
 
-Cette section examine une quatrième approche. Un observateur KKL~\cite{kk,andrieupraly} cherche une application injective $T$ qui envoie le système sur un filtre linéaire stable des sorties, puis inverse $T$. Il ne linéarise rien et n'a pas besoin d'initialisation~; la question est de savoir si $T$ est calculable ici, et quelle mesure d'incertitude on en tire. Les essais de cette section sont exploratoires.
+\begin{idee}
+Cet observateur ne suit aucune hypothèse. Il fabrique des \emph{moyennes glissantes} des mesures, à plusieurs vitesses d'oubli~: c'est le vecteur $z$. Par ailleurs, on sait calculer pour n'importe quel état candidat les moyennes qu'il aurait produites~: c'est l'application $T$. Estimer revient alors à trouver l'état dont les moyennes théoriques collent aux moyennes observées. Comme les moyennes sont des combinaisons linéaires des mesures, on connaît exactement leur bruit, ce qui donne une mesure d'incertitude sans approximation.
+\end{idee}
+
+Un observateur KKL~\cite{kk,andrieupraly} cherche une application injective $T$ qui envoie le système sur un filtre linéaire stable des mesures, puis inverse $T$. Deux questions se posent pour la navigation~: $T$ est-elle calculable, et quelle mesure d'incertitude en tire-t-on~? Cette section montre que $T$ est explicite quand les biais sont nuls, qu'elle reste simple quand ils ne le sont pas, et que l'incertitude se déduit d'une vraisemblance en forme close.
 
 \subsection{Principe à temps discret}
 
@@ -611,7 +595,7 @@ où $\Phi_k$ et $c_k$ sont connus par les mesures inertielles. L'application~\eq
 &\text{à chaque mesure } y=H\mathcal X+n\text{~:} & M&\leftarrow A\,M+B\,H, & m&\leftarrow A\,m .
 \end{aligned}
 \end{equation}
-En l'absence de mesure, $T$ est simplement transportée par le flot et $z$ n'est pas modifié~: une coupure GPS ne fait en principe rien perdre. Ce point n'a pas été testé.
+En l'absence de mesure, $T$ est simplement transportée par le flot et $z$ n'est pas modifié~: une coupure GPS ne fait en principe rien perdre. Ce cas n'est pas évalué dans ce rapport.
 
 \subsection{Mesure d'incertitude}
 
@@ -644,7 +628,7 @@ M_R(b)\approx M_R(0)+\sum_{i=1}^{6}b_i\,\frac{\partial M_R}{\partial b_i}.
 \end{equation}
 Les six dérivées s'obtiennent par différences finies, avec douze récurrences~\eqref{eq:kkl-rec} supplémentaires menées en parallèle. $T$ est donc bilinéaire en $(\mathrm{vec}\,R,b)$. Le développement au premier ordre en $b$ est valable tant que la dérive d'attitude due au biais gyrométrique reste petite, soit quelques minutes ici~; au-delà il faut le recentrer sur le biais estimé. Deux façons d'utiliser~\eqref{eq:kkl-bilin} sont comparées.
 
-\paragraph{Option 1~: biais dans l'état.} Avec $d_R=d-G_0\,\mathrm{vec}(R)$ et $J_R=[\,G_1\mathrm{vec}(R)\ \cdots\ G_6\mathrm{vec}(R)\,]$,
+\paragraph{Biais dans l'état.} Avec $d_R=d-G_0\,\mathrm{vec}(R)$ et $J_R=[\,G_1\mathrm{vec}(R)\ \cdots\ G_6\mathrm{vec}(R)\,]$,
 \begin{equation}
 \log p(z\mid R,b)=-\tfrac12\,\bigl|d_R-J_R\,b\bigr|^2 .
 \end{equation}
@@ -654,15 +638,92 @@ Sachant $R$, les biais sont gaussiens~: pour l'a priori $b\sim\cN(0,P_b)$,
 \end{equation}
 Ils se marginalisent en forme close et seule l'attitude reste à échantillonner.
 
-\paragraph{Option 2~: cascade.} L'attitude est estimée par le KKL affine à biais figés $\hat b$, puis $\hat b=\mathbb E[b\mid z,\hat R]$, et l'on itère jusqu'au point fixe. C'est la version idéalisée d'un étage lent d'estimation des biais~: séparation d'échelles parfaite, pas d'incohérence de mémoire. Chaque étage annonce une incertitude conditionnelle à l'estimée de l'autre.
+\paragraph{Cascade.} L'attitude est estimée par le KKL affine à biais figés $\hat b$, puis $\hat b=\mathbb E[b\mid z,\hat R]$, et l'on itère jusqu'au point fixe. C'est la version idéalisée d'un étage lent d'estimation des biais~: séparation d'échelles parfaite, pas d'incohérence de mémoire. Chaque étage annonce une incertitude conditionnelle à l'estimée de l'autre.
 
-\subsection{Résultats}
+\begin{retenir}
+Pour ce système, l'application $T$ de l'observateur KKL se calcule en ligne par des récurrences linéaires, et le bruit de mesure se propage exactement jusqu'à $z$. On obtient une vraie vraisemblance de l'état, donc une mesure d'incertitude qui ne repose sur aucune linéarisation. Les biais se traitent en les ajoutant à l'état~; la cascade est évaluée à titre de comparaison.
+\end{retenir}
 
-La référence est le filtre particulaire à $20\,000$ particules, avec le même a priori d'attitude (cap à $45^\circ$). Une seule réalisation dans chaque cas.
+\clearpage
+%======================================================================
+\section{Résultats}\label{sec:resultats}
+%======================================================================
 
-\paragraph{Sans biais.} Le tableau~\ref{tab:kkl1} et la figure~\ref{fig:kkl1} comparent la loi du cap sachant $z$ à la loi particulaire, pour plusieurs dimensions de $z$.
+Les résultats sont organisés selon les cinq questions de l'introduction. Les conditions d'essai sont celles de la section~\ref{sec:scenarios}, et les critères ceux de la section~\ref{sec:criteres}.
 
-\begin{table}[h]
+\subsection{En vol établi, un filtre de Kalman suffit-il~?}\label{sec:res-vol}
+
+Le scénario~A compare le filtre de Kalman invariant (variante \vcomp{}), le filtre particulaire à 3000 particules et l'estimateur à horizon glissant avec perte quadratique.
+
+\begin{table}[!htbp]
+\centering
+\caption{Scénario A, une réalisation. La position est moyennée après $t=480$~s.}\label{tab:A}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Estimateur & Cap final ($^\circ$) & Position RMS (m) & NEES moyen & Calcul (s)\\
+\midrule
+EKF invariant, variante \vcomp{} & 0,13 & 11,2 & 16,8 & 1,5\\
+Particulaire Rao-Blackwellisé & 0,32 & 11,6 & 11,6 & 33\\
+Horizon glissant $\ell_2$ & 0,14 & 11,3 & 16,1 & 26\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/scenarioA.pdf}
+\caption{Scénario A. Erreurs (trait plein) et bornes à $3\sigma$ annoncées (tirets)~; la zone grise est la coupure GPS.}\label{fig:A}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.75\textwidth]{figures/capA.pdf}
+\caption{Scénario A, erreur de cap pendant l'alignement~: quantiles à 95~\% du filtre particulaire et bornes gaussiennes à $\pm1{,}96\,\sigma$ des deux autres estimateurs.}\label{fig:capA}
+\end{figure}
+
+Les trois estimateurs ont la même précision et la même cohérence (tableau~\ref{tab:A}, figure~\ref{fig:A})~: une dizaine de mètres en position après la reprise du GPS, et un NEES proche de la valeur attendue. Ils décrivent de la même façon la croissance de l'incertitude pendant les 300~s de coupure. Seul le coût de calcul les sépare, dans un rapport de un à vingt.
+
+Cette équivalence a une explication. Dans la carte invariante, la matrice~\eqref{eq:A} qui régit l'erreur ne dépend de l'état que par le gradient de gravité, de l'ordre de $10^{-6}\ \mathrm{s^{-2}}$. Une fois le cap connu, la loi de l'erreur est donc presque exactement gaussienne, et un estimateur plus riche n'a rien de plus à représenter. La seule phase où les lois diffèrent visiblement est l'alignement (figure~\ref{fig:capA}), qui fait l'objet de la section suivante.
+
+\begin{retenir}
+En vol établi, le filtre de Kalman invariant est le bon choix~: même qualité que les méthodes complètes, coût vingt fois moindre. Ce résultat repose sur une réalisation~; il est confirmé indirectement par les 30 réalisations de la section~\ref{sec:enchainement}.
+\end{retenir}
+
+\subsection{Que sait-on du cap pendant l'alignement~?}\label{sec:res-alignement}
+
+Au sol, le cap n'est pas observable. Il le devient quand le véhicule accélère, à partir de 60~s. On examine ici ce que chaque estimateur dit du cap dans les secondes qui suivent, pour un a priori d'écart-type $45^\circ$.
+
+\paragraph{La loi du cap n'est pas gaussienne.} La figure~\ref{fig:cap} compare, à $t=70$~s, la loi a posteriori du filtre particulaire, la densité $e^{-(V_{\mathrm{prof}}-V^*)}$ tirée du profil~\eqref{eq:profil} de la fonction valeur (calculé par un estimateur à information complète depuis $t=0$), et les gaussiennes annoncées par l'approximation de Laplace et par le filtre de Kalman.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/loi_cap.pdf}
+\caption{Loi du cap à $t=70$~s, pour un a priori de $45^\circ$. Dans la légende, «~aucun~» désigne la variante \vstd{} et «~les deux~» la variante \vcomp{}. À gauche, les densités~; à droite, le profil de la fonction valeur et son approximation quadratique.}\label{fig:cap}
+\end{figure}
+
+\begin{table}[!htbp]
+\centering
+\caption{Intervalle à 95~\% sur l'erreur de cap à $t=70$~s (une réalisation~; le vrai cap est en 0).}\label{tab:cap}
+\begin{tabular}{@{}lc@{}}
+\toprule
+Méthode & Intervalle ($^\circ$)\\
+\midrule
+Filtre particulaire & $[-91{,}4\,;\ 5{,}5]$\\
+Sous-niveau de $V$ & $[-82{,}4\,;\ 10{,}1]$\\
+Laplace (hessienne de $V$) & $[-75{,}0\,;\ -1{,}7]$\\
+EKF invariant, \vstd{} & $[-72{,}6\,;\ 3{,}3]$\\
+EKF invariant, \vcomp{} & $[-107{,}3\,;\ -33{,}5]$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Le profil de la fonction valeur se superpose à la loi particulaire. Il croît presque linéairement loin du minimum~: à $124^\circ$ du minimum il vaut environ 11 à 12, contre 22 pour son approximation quadratique. Les queues de la loi sont donc plus lourdes que celles d'une gaussienne. Les intervalles gaussiens sont trop étroits (tableau~\ref{tab:cap})~: celui de l'approximation de Laplace exclut le vrai cap, et celui du filtre de Kalman en variante \vcomp{} l'exclut largement. Ce dernier point illustre la remarque~\ref{rem:ordre2}~: avec $45^\circ$ d'incertitude, le défaut de la variante \vcomp{} s'est cumulé sur les mises à jour au sol.
+
+Deux estimateurs très différents, l'un stochastique et l'autre déterministe, donnent ainsi la même loi non gaussienne sur le système complet. Le profil de la fonction valeur demande une quarantaine de résolutions d'optimisation, sans tirage aléatoire.
+
+\paragraph{L'observateur KKL retrouve cette loi, sans biais.} On considère d'abord le système sans biais, où l'application $T$ est affine. Le tableau~\ref{tab:kkl1} et la figure~\ref{fig:kkl1} comparent la loi du cap sachant $z$ à celle du filtre particulaire à $20\,000$ particules, pour plusieurs dimensions de $z$.
+
+\begin{table}[!htbp]
 \centering
 \caption{KKL sans biais~: erreur de cap, avec le même a priori que le filtre particulaire sauf pour la dernière ligne (a priori plat sur le cap). Le rang est le nombre de directions de $z$ numériquement indépendantes à 70~s~; le $\chi^2$ est $|z-T_k(x_{\text{vrai}})|^2_{\Sigma^{-1}}$, attendu de l'ordre du rang.}\label{tab:kkl1}
 \footnotesize\setlength{\tabcolsep}{4pt}
@@ -689,11 +750,16 @@ KKL, $q=8$, cap plat & 48 (36) & -- & 21,1 & $[-57{,}3\,;\ 26{,}0]$ & 2,9\\
 \caption{KKL sans biais~: loi du cap sachant $z$ et loi particulaire.}\label{fig:kkl1}
 \end{figure}
 
-Avec deux valeurs propres par axe, la loi est 40~\% plus large que la référence~; avec quatre ($z$ de dimension 24), elle en est indiscernable. La compression ne coûte donc presque rien. Sans a priori sur le cap, la largeur est presque la même~: l'observateur est bien global. Le $\chi^2$ au vrai état est de l'ordre du rang, ce qui valide $T_k$ et $\Sigma_k$.
+Trois faits ressortent.
+\begin{itemize}
+\item \emph{La compression par $z$ ne coûte presque rien.} Avec deux moyennes exponentielles par axe, la loi est 40~\% plus large que la référence~; avec quatre ($z$ de dimension 24), elle en est indiscernable.
+\item \emph{L'observateur est global.} Avec un a priori plat sur le cap, la largeur de la loi est presque la même~: l'information vient des mesures, pas de l'a priori.
+\item \emph{Le modèle de bruit est validé.} La quantité $|z-T_k(x_{\text{vrai}})|^2_{\Sigma^{-1}}$ est de l'ordre du rang de $\Sigma$, comme le prévoit la loi du $\chi^2$.
+\end{itemize}
 
-\paragraph{Avec biais.} Le tableau~\ref{tab:kkl2} et la figure~\ref{fig:kkl2} comparent les deux options sur le système complet, avec $q=8$.
+\paragraph{Avec biais~: dans l'état, ou en cascade.} Le tableau~\ref{tab:kkl2} et la figure~\ref{fig:kkl2} reprennent la comparaison sur le système complet, avec $z$ de dimension 48, pour les deux traitements des biais de la section~\ref{sec:kkl}, et pour un observateur qui ignore les biais.
 
-\begin{table}[h]
+\begin{table}[!htbp]
 \centering
 \caption{KKL avec biais ($q=8$). Biais à 120~s~: norme de l'erreur / écart-type annoncé.}\label{tab:kkl2}
 \footnotesize\setlength{\tabcolsep}{4pt}
@@ -704,9 +770,9 @@ Avec deux valeurs propres par axe, la loi est 40~\% plus large que la référenc
 Méthode & 70~s & 80~s & 120~s & à 120~s ($^\circ$) & ($^\circ$/h) & (mg) & (27 ddl)\\
 \midrule
 Particulaire (référence) & 17,3 & 3,10 & 0,75 & $[-0{,}63\,;\ 2{,}27]$ & 11,9 / 13,4 & 1,32 / 1,35 & --\\
-Option 1, état augmenté & 16,8 & 2,97 & 0,74 & $[-1{,}06\,;\ 1{,}84]$ & 9,8 / 12,7 & 1,29 / 1,42 & 32,8\\
-Option 2, cascade & 17,0 & 2,79 & 0,34 & $[-0{,}46\,;\ 0{,}89]$ & 9,5 / 9,8 & 1,39 / 1,10 & --\\
-Biais ignorés & 17,0 & 2,79 & 0,34 & $[-0{,}54\,;\ 0{,}80]$ & -- & -- & 82,7\\
+KKL, biais dans l'état & 16,8 & 2,97 & 0,74 & $[-1{,}06\,;\ 1{,}84]$ & 9,8 / 12,7 & 1,29 / 1,42 & 32,8\\
+KKL, cascade & 17,0 & 2,79 & 0,34 & $[-0{,}46\,;\ 0{,}89]$ & 9,5 / 9,8 & 1,39 / 1,10 & --\\
+KKL, biais ignorés & 17,0 & 2,79 & 0,34 & $[-0{,}54\,;\ 0{,}80]$ & -- & -- & 82,7\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -714,85 +780,309 @@ Biais ignorés & 17,0 & 2,79 & 0,34 & $[-0{,}54\,;\ 0{,}80]$ & -- & -- & 82,7\\
 \begin{figure}[!htbp]
 \centering
 \includegraphics[width=\textwidth]{figures/kkl_avec_biais.pdf}
-\caption{KKL avec biais~: loi du cap sachant $z$ pour les deux options, et loi particulaire.}\label{fig:kkl2}
+\caption{KKL avec biais~: loi du cap sachant $z$ et loi particulaire. Dans la légende, «~option~1~» désigne les biais dans l'état et «~option~2~» la cascade.}\label{fig:kkl2}
 \end{figure}
 
 \begin{itemize}
-\item \textbf{Option 1.} Les écarts-types du cap et des biais suivent la référence aux trois instants. Avec $q=4$, on obtient $0{,}78^\circ$ à 120~s.
-\item \textbf{Option 2.} Les estimées sont comparables, mais l'incertitude est trop petite~: cap et biais sont corrélés, et l'écart-type du cap conditionnel aux biais est 2,2 fois plus petit que celui de la référence à 120~s. Les écarts-types des biais sont sous-estimés de 20 à 25~\%.
-\item \textbf{Biais ignorés.} L'effet est invisible à 70~s et net à 120~s, où le test de cohérence le détecte ($\chi^2=82{,}7$ pour 27 degrés de liberté, contre 32,8 avec le bon modèle).
-\item \textbf{Réserve.} À 120~s, l'option~1 et le filtre particulaire ont la même largeur mais des moyennes décalées de $0{,}4^\circ$. Cet écart n'est pas expliqué.
+\item \emph{Biais dans l'état.} Les écarts-types du cap et des biais suivent la référence aux trois instants. Avec $z$ de dimension 24, l'écart-type du cap à 120~s vaut $0{,}78^\circ$, contre $0{,}75^\circ$ pour la référence.
+\item \emph{Cascade.} Les estimées sont comparables, mais l'incertitude annoncée est trop petite. Le cap et les biais sont corrélés~: l'écart-type du cap conditionnel aux biais estimés est 2,2 fois plus petit que celui de la référence à 120~s, et ceux des biais sont sous-estimés de 20 à 25~\%. La cascade testée est pourtant idéalisée~; une version en ligne ne peut pas faire mieux sur ce point.
+\item \emph{Biais ignorés.} L'effet est invisible à 70~s et net à 120~s, où le test de cohérence le détecte~: $\chi^2=82{,}7$ pour 27 degrés de liberté, contre 32,8 avec le bon modèle.
+\item \emph{Écart résiduel.} À 120~s, l'observateur à biais dans l'état et le filtre particulaire ont la même largeur mais des moyennes décalées de $0{,}4^\circ$, soit une demi-largeur. Cet écart n'est pas expliqué.
 \end{itemize}
 
-\subsection{Intérêt pour le problème}
+\begin{retenir}
+Pendant l'alignement, la loi du cap a des queues plus lourdes qu'une gaussienne, et le filtre de Kalman est trop confiant. L'observateur KKL à biais dans l'état reproduit la loi de référence pour un coût très inférieur à celui du filtre particulaire. La cascade attitude puis biais ne fournit pas une incertitude valable.
+\end{retenir}
 
-\paragraph{Oui, pour l'alignement et pour la mesure d'incertitude.}
-\begin{itemize}
-\item C'est un estimateur \emph{global}~: ni initialisation, ni linéarisation, ni carte, donc aucun des effets de non-commutativité de la section~\ref{sec:noncommut}. Sans a priori sur le cap, il donne déjà presque la même loi qu'avec.
-\item Il fournit une loi non gaussienne de l'attitude en forme close~\eqref{eq:kkl-SO3}, qui coïncide avec la loi particulaire pour $z$ de dimension 24, sans réglage de noyau et sans tirage dans la dynamique.
-\item Il donne un test de cohérence du modèle sans calcul supplémentaire.
-\item Son coût en ligne se réduit à des récurrences linéaires de taille 15 par pas inertiel (treize avec les biais), l'échantillonnage de l'attitude n'étant nécessaire que lorsqu'on veut la loi.
-\end{itemize}
+\subsection{Quelle mise à jour pour le filtre de Kalman~?}\label{sec:res-maj}
 
-\paragraph{Non, comme filtre unique, et non en cascade.}
-\begin{itemize}
-\item En vol établi, l'EKF invariant est déjà équivalent au filtre particulaire (section~\ref{sec:resultats})~: le KKL n'a rien à y gagner, et ses valeurs propres fixes ne s'adaptent pas à une observabilité qui varie beaucoup dans le temps.
-\item La cascade attitude puis biais ne répond pas au cahier des charges~: son incertitude est fausse d'un facteur deux, alors même qu'elle est idéalisée.
-\item Il n'y a pas d'innovation, donc rien à saturer~: un point aberrant entre linéairement dans $z$. Pour des bruits non gaussiens, l'approche de Mortensen est mieux armée.
-\end{itemize}
+On compare les trois variantes de la section~\ref{sec:noncommut}, d'abord sur une seule mesure, où la loi exacte est accessible, puis sur des vols complets.
 
-\paragraph{Ce qui reste à établir.} La tenue pendant une coupure GPS, le recentrage du développement~\eqref{eq:kkl-bilin} pour des horizons de plus de quelques minutes, la prise en compte du bruit de processus dans $\Sigma_k$, et la répétition sur plusieurs réalisations.
+\paragraph{Sur une mesure.} L'a priori est gaussien dans la carte, on reçoit une mesure GPS, et la loi a posteriori exacte est obtenue par échantillonnage d'importance. Le tableau~\ref{tab:unpas} compare la covariance annoncée par chaque variante au vrai second moment de l'erreur autour de son estimée, dans la carte centrée en $\Xh^+$.
 
-\paragraph{Conclusion.} L'approche KKL est intéressante pour ce problème, à une place précise~: comme étage d'alignement à biais dans l'état, qui fournit à l'EKF invariant un état initial et une loi d'attitude crédibles, puis lui passe la main. Elle n'est pas, en l'état, un remplaçant du filtre invariant.
-
-\clearpage
-%======================================================================
-\section{Discussion}
-%======================================================================
-
-\subsection{Quelle stratégie d'observation}
-
-Sur ce système, la loi a posteriori est presque exactement gaussienne dans la carte invariante dès que le cap est aligné, parce que la matrice~\eqref{eq:A} ne dépend de l'état que par le gradient de gravité. Les approches de Zakai et de Mortensen ne sont donc pas moins bonnes que le filtre invariant~: elles sont égales ou meilleures en qualité, et leur surcoût n'est utile que dans deux régimes.
-
-\begin{table}[h]
+\begin{table}[!htbp]
 \centering
-\caption{Choix par régime, d'après les essais de cette note.}
-\begin{tabular}{@{}>{\raggedright\arraybackslash}p{4.0cm}>{\raggedright\arraybackslash}p{4.6cm}>{\raggedright\arraybackslash}p{5.9cm}@{}}
+\caption{Mise à jour à un pas. Le NEES est restreint à (cap, position)~; valeur attendue~: 4.}\label{tab:unpas}
+\begin{tabular}{@{}llccccc@{}}
 \toprule
-Régime & Choix & Raison\\
+ & & \multicolumn{2}{c}{$\sigma_{\text{cap}}$ ($^\circ$)} & \multicolumn{2}{c}{$\sigma_{p_y}$ (m)} & \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+A priori & Variante & annoncé & vrai & annoncé & vrai & NEES\\
 \midrule
-Vol établi, bruit gaussien & EKF invariant & même précision et même cohérence, coût vingt fois moindre\\
-Mesures aberrantes & particulaire à mélange~; à bas coût, EKF invariant avec perte de Cauchy & le particulaire est le seul proche de la cohérence~; l'EKF de Cauchy est vingt-cinq fois moins coûteux mais un peu optimiste\\
-Alignement, cap très incertain & KKL à biais dans l'état, particulaire, ou profil de la fonction valeur & loi du cap non gaussienne~; le KKL est le moins coûteux et n'a pas besoin d'initialisation\\
-Reprise après coupure GPS & EKF invariant & incertitude d'attitude petite, les estimateurs coïncident\\
+1. Isotrope, cap $30^\circ$, & \vstd{} & 30,0 & 30,2 & 9,8 & 9,9 & 4,1\\
+\quad position 50~m & \vreset{} & 30,0 & 30,2 & 14,9 & 9,9 & 6,2\\
+ & \vcomp{} & 28,9 & 30,2 & 9,8 & 9,9 & 4,2\\
+\addlinespace
+2. Position anisotrope & \vstd{} & 30,0 & 39,5 & 8,3 & 15,4 & 7,5\\
+\quad $(150,15,15)$~m & \vreset{} & 30,0 & 39,5 & 33,1 & 15,4 & 20,6\\
+ & \vcomp{} & 13,7 & 13,9 & 9,7 & 9,8 & 4,0\\
+\addlinespace
+3. Idem, corrélation 0,8 & \vstd{} & 22,4 & 23,8 & 8,3 & 44,0 & 37,0\\
+\quad entre cap et $p_y$ & \vreset{} & 22,4 & 23,8 & 27,7 & 44,0 & 10,1\\
+ & \vcomp{} & 8,9 & 9,0 & 9,8 & 9,8 & 4,0\\
+\addlinespace
+4. Reprise GPS, cap $1^\circ$, & \vstd{} & 1,00 & 0,98 & 9,8 & 9,9 & 4,0\\
+\quad $(200,50,30)$~m & \vreset{} & 1,00 & 0,98 & 9,9 & 9,9 & 4,1\\
+ & \vcomp{} & 1,00 & 0,98 & 9,8 & 9,9 & 4,0\\
 \bottomrule
 \end{tabular}
 \end{table}
 
-La stratégie qui en découle est un traitement non gaussien tant que l'écart-type de cap dépasse quelques degrés, puis une bascule sur l'EKF invariant. En présence de points aberrants, une perte redescendante (Cauchy) sur le résidu GPS est le minimum~; si la covariance doit rester crédible, il faut un modèle de bruit explicite, comme le mélange du filtre particulaire.
-
-\subsection{Limites}\label{sec:limites}
-
 \begin{itemize}
-\item \textbf{Réalisations uniques.} Les scénarios A, B et la loi du cap reposent chacun sur un tirage. Seul le tableau~\ref{tab:graines} est moyenné.
-\item \textbf{Modèle parfaitement connu.} Les estimateurs ont le bon modèle et les bonnes statistiques~; le classement peut changer avec un modèle erroné.
-\item \textbf{Filtre particulaire.} Sa covariance dépend de la largeur du noyau~: dans le scénario~B, le NEES médian passe d'environ 25 pour $\alpha=0{,}9$ à 85 pour $\alpha=0{,}99$. Par ailleurs, une mesure aberrante arrivant comme premier point après une coupure GPS est indiscernable d'une mesure normale~; l'hypothèse «~aberrant~» disparaît alors du nuage et le filtre ne s'en remet pas avec 3000 particules.
-\item \textbf{Horizon glissant.} Le coût d'arrivée est gaussien, et la covariance de Laplace est trop optimiste avec une perte convexe robuste.
-\item \textbf{EKF, mode \mode{les deux}.} Cohérent au premier ordre seulement (remarque~\ref{rem:ordre2}), ce qui se voit quand l'incertitude de cap atteint plusieurs dizaines de degrés. Il est aussi moins cohérent que le mode \mode{aucun} en présence de points aberrants (scénario~B).
-\item \textbf{Observateur KKL.} Essais exploratoires~: une réalisation, pas de coupure GPS ni de point aberrant, développement au premier ordre en les biais, bruit de processus négligé.
-\item \textbf{Simplifications.} Biais additifs, Terre sphérique, pas de groupe tangent.
+\item \emph{Le reset seul est toujours le moins bon} dès que l'incertitude d'attitude est grande (cas 1 à 3).
+\item \emph{Le cas~1 est un cas particulier.} L'a priori y est isotrope~: la loi de $\Jl(\eps_R)\eps_p$ ne dépend presque pas de $\eps_R$, la mesure n'apprend rien sur le cap, et la variante \vstd{} tombe juste par symétrie.
+\item \emph{Dès que l'a priori est anisotrope ou corrélé} (cas 2 et 3), la mesure de position informe réellement le cap. Seule la variante \vcomp{} le voit, et elle reproduit la vraie covariance. La variante \vstd{} annonce un cap inchangé alors qu'il est deux à trois fois mieux connu.
+\item \emph{Quand l'incertitude d'attitude est petite} (cas 4), les trois variantes coïncident.
 \end{itemize}
 
-\subsection{Pistes}
+\paragraph{Sur un vol complet.} Le tableau~\ref{tab:graines} compare les trois variantes sur 20 réalisations du scénario~A, par phase de vol.
+
+\begin{table}[!htbp]
+\centering
+\caption{Scénario A, 20 réalisations~: moyenne $\pm$ erreur standard, par phase de vol.}\label{tab:graines}
+\small
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+Variante & Sol & Alignement & Vol & Coupure & Reprise & Fin\\
+ & 0--60~s & 60--120~s & 120--150~s & 150--450~s & 450--480~s & 480--600~s\\
+\midrule
+\multicolumn{7}{@{}l}{\emph{NEES (attendu~: 15)}}\\
+\vstd{} & $19{,}9\pm2{,}6$ & $108\pm72$ & $24{,}0\pm5{,}7$ & $27{,}8\pm5{,}3$ & $24{,}1\pm3{,}1$ & $17{,}7\pm1{,}4$\\
+\vreset{} & $98\pm34$ & $516\pm236$ & $63\pm18$ & $55\pm14$ & $47\pm12$ & $29{,}0\pm5{,}7$\\
+\vcomp{} & $20{,}7\pm2{,}4$ & $98\pm55$ & $34{,}8\pm9{,}8$ & $31{,}2\pm6{,}0$ & $25{,}0\pm3{,}4$ & $20{,}1\pm2{,}5$\\
+\addlinespace
+\multicolumn{7}{@{}l}{\emph{(Erreur de cap / $\sigma_{\text{cap}}$)$^2$ (attendu~: 1)}}\\
+\vstd{} & $1{,}3\pm0{,}5$ & $1{,}2\pm0{,}3$ & $1{,}2\pm0{,}4$ & $1{,}0\pm0{,}3$ & $1{,}4\pm0{,}4$ & $1{,}2\pm0{,}2$\\
+\vreset{} & $41\pm17$ & $18{,}6\pm8{,}2$ & $3{,}4\pm1{,}5$ & $1{,}8\pm0{,}6$ & $3{,}3\pm1{,}1$ & $3{,}5\pm1{,}4$\\
+\vcomp{} & $2{,}5\pm0{,}9$ & $1{,}3\pm0{,}3$ & $1{,}2\pm0{,}3$ & $0{,}9\pm0{,}3$ & $0{,}9\pm0{,}2$ & $1{,}0\pm0{,}2$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Le reset seul est nettement mauvais dans toutes les phases. Avec un cap initial incertain de $30^\circ$, les variantes \vstd{} et \vcomp{} ne sont pas séparées par ces 20 réalisations~: ce scénario réunit rarement une grande incertitude d'attitude et une grande correction anisotrope, seule situation où le tableau~\ref{tab:unpas} les distingue. Au sol, la variante \vcomp{} est un peu trop confiante sur le cap, conformément à la remarque~\ref{rem:ordre2}. Avec un cap initial incertain de $45^\circ$ (tableau~\ref{tab:ench}, lignes «~EKF seul~»), la variante \vcomp{} est plus cohérente que la variante \vstd{}, mais les deux restent trop confiantes.
+
+\begin{retenir}
+Les deux corrections géométriques vont ensemble. Le reset seul est à proscrire. La variante \vcomp{} est la seule exacte au premier ordre~; elle ne suffit pas, à elle seule, à rendre le filtre de Kalman cohérent quand le cap initial est très incertain.
+\end{retenir}
+
+\subsection{Que devient l'incertitude avec des mesures aberrantes~?}\label{sec:res-aberrant}
+
+Dans le scénario~B, 14 des 108 points GPS reçus après le décollage sont aberrants. On compare les pertes de mesure du tableau~\ref{tab:pertes} dans le filtre de Kalman et dans l'estimateur à horizon glissant, et le filtre particulaire muni du modèle de bruit en mélange.
+
+\begin{table}[!htbp]
+\centering
+\caption{Scénario B, une réalisation. NEES attendu~: 15.}\label{tab:B}
+\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Estimateur & Position médiane (m) & NEES médian & NEES moyen & Calcul (s)\\
+\midrule
+EKF invariant, $\ell_2$ & 51,0 & 10\,163 & 19\,000 & 1,6\\
+EKF invariant, Huber & 9,5 & 26,5 & 39,1 & 1,3\\
+EKF invariant, Cauchy & 9,6 & 28,4 & 26,8 & 1,3\\
+Horizon glissant, Huber & 9,5 & 26,5 & 55,1 & 33\\
+Horizon glissant, $\ell_1$ & 9,5 & 68,7 & 198 & 44\\
+Horizon glissant, Cauchy & 9,3 & 24,8 & 23,8 & 37\\
+Particulaire, bruit en mélange & 8,2 & 20,6 & 18,2 & 33\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/scenarioB.pdf}
+\caption{Scénario B. Les traits rouges verticaux marquent les mesures aberrantes.}\label{fig:B}
+\end{figure}
 
 \begin{itemize}
-\item Ajouter à la mise à jour le terme d'ordre deux de $\Jl^{-1}$ identifié dans la remarque~\ref{rem:ordre2}.
-\item Tester un banc d'EKF invariants répartis en cap (somme de gaussiennes) comme traitement peu coûteux de l'alignement.
-\item Étendre le profil de la fonction valeur à d'autres directions que le cap, et l'utiliser avec des pertes non quadratiques.
-\item Remplacer le coût d'arrivée gaussien par un objet compatible avec les pertes non quadratiques, et introduire une perte $\ell_1$ sur le bruit de processus, en lien avec l'estimation par optimisation et les observateurs à innovation saturée.
-\item Pour le KKL~: recentrer le développement en les biais, tester la coupure GPS, et réaliser la bascule vers l'EKF invariant en fin d'alignement.
-\item Reprendre l'ensemble sur le groupe tangent de l'article.
+\item \emph{La perte quadratique est inutilisable.} Chaque point aberrant déplace l'estimée de plusieurs dizaines de mètres, et la covariance annoncée n'a plus de sens.
+\item \emph{Les pertes convexes préservent la précision, pas la cohérence.} Avec Huber ou $\ell_1$, l'erreur de position revient au niveau du bruit GPS. Mais un point aberrant tire encore l'estimée comme une mesure à $c\,\sigma$, alors que son poids réduit dit à l'estimateur que la mesure est peu informative~: la covariance devient trop optimiste. Pour $\ell_1$, le poids $c/s$ dépasse 1 pour les petits résidus, et la covariance est mal définie même sans point aberrant.
+\item \emph{La perte de Cauchy fait mieux,} parce que son influence s'éteint pour les grands résidus, sans atteindre la valeur attendue.
+\item \emph{Le modèle de bruit explicite est le seul proche de la cohérence.} Le filtre particulaire à mélange connaît la loi du bruit et écarte les points aberrants par un calcul bayésien~; il est aussi le plus précis.
 \end{itemize}
+
+\paragraph{Sensibilité à la variante de mise à jour.} Les résultats du tableau~\ref{tab:B} utilisent la variante \vcomp{}. Sur la même réalisation, avec la variante \vstd{} dans le filtre de Kalman et dans le coût d'arrivée de l'horizon glissant, le NEES moyen vaut 754 pour la perte quadratique, 17,0 pour le filtre de Kalman de Cauchy et 17,2 pour l'horizon glissant de Cauchy. La variante \vcomp{} est donc ici moins cohérente en présence de points aberrants. Une explication plausible, non vérifiée, est qu'elle extrait davantage d'information de chaque mesure, y compris d'une mesure fausse~: le premier point aberrant arrive à 70~s, en plein alignement, quand la position informe fortement le cap.
+
+\begin{retenir}
+Une perte robuste suffit à protéger la précision. Pour que la covariance reste crédible, il faut soit une perte dont l'influence s'éteint (Cauchy), soit, mieux, un modèle explicite du bruit. Ce résultat repose sur une réalisation.
+\end{retenir}
+
+\subsection{L'enchaînement alignement puis vol}\label{sec:enchainement}
+
+Les sections précédentes conduisent à confier l'alignement à l'observateur KKL et le vol au filtre de Kalman invariant. Il reste à vérifier que l'ensemble fonctionne. Au moment de la bascule, l'observateur résume ce qu'il sait par une estimée et une covariance, alors que sa loi n'est pas gaussienne~: une partie de l'information est perdue. Une petite erreur à cet instant pourrait aussi grossir pendant la coupure GPS, où rien ne vient la réduire.
+
+\paragraph{Protocole.} Le cap initial est incertain de $45^\circ$, le GPS est coupé de 150 à 450~s, et l'essai est répété sur 30 réalisations.
+\begin{enumerate}
+\item De $t=0$ à la bascule, l'observateur KKL travaille seul, avec quatre moyennes exponentielles par axe ($z$ de dimension 24, constantes de temps de 6, 20, 60 et 180~s) et les biais dans l'état.
+\item À chaque mesure après 65~s, on calcule l'écart-type du cap d'après la loi de l'attitude sachant $z$.
+\item La bascule a lieu dès que cet écart-type passe sous $3^\circ$, et au plus tard à 120~s.
+\item À la bascule, on tire 4000 états complets dans la loi de l'observateur~: l'attitude, puis les biais sachant l'attitude, puis la vitesse et la position sachant le reste. La moyenne et la covariance de ces tirages, dans la carte invariante, initialisent le filtre de Kalman.
+\item Le filtre de Kalman invariant continue seul jusqu'à 600~s.
+\end{enumerate}
+Le filtre de Kalman de l'étape~5 est essayé dans les variantes \vcomp{} et \vstd{}. On compare à deux filtres de Kalman invariants lancés seuls dès $t=0$, dans ces deux mêmes variantes, sur les mêmes mesures.
+
+\paragraph{Résultats.} La bascule a lieu entre 80 et 85~s (82~s en moyenne), une vingtaine de secondes après le début de l'accélération. Le tableau~\ref{tab:bascule} compare, à cet instant, la gaussienne transmise par l'observateur à l'état des deux filtres de Kalman lancés seuls. Le tableau~\ref{tab:ench} et la figure~\ref{fig:ench} donnent la suite du vol.
+
+\begin{table}[!htbp]
+\centering
+\caption{À l'instant de la bascule, 30 réalisations~: moyenne $\pm$ erreur standard.}\label{tab:bascule}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+ & NEES & (erreur de cap / $\sigma$)$^2$ & Erreur de cap médiane\\
+ & (attendu~: 15) & (attendu~: 1) & ($^\circ$)\\
+\midrule
+Gaussienne issue du KKL & $15{,}6\pm1{,}2$ & $0{,}8\pm0{,}2$ & 1,27\\
+EKF seul, \vstd{} & $169\pm145$ & $3{,}3\pm2{,}6$ & 1,29\\
+EKF seul, \vcomp{} & $46\pm13$ & $0{,}9\pm0{,}3$ & 1,25\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[!htbp]
+\centering
+\caption{Après la bascule, 30 réalisations~: moyenne $\pm$ erreur standard, par phase de vol.}\label{tab:ench}
+\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+ & Avant coupure & Coupure GPS & Reprise & Fin\\
+ & 120--150~s & 150--450~s & 450--480~s & 480--600~s\\
+\midrule
+\multicolumn{5}{@{}l}{\emph{NEES (attendu~: 15)}}\\
+EKF seul, \vstd{} & $112\pm88$ & $103\pm77$ & $73\pm50$ & $45\pm27$\\
+EKF seul, \vcomp{} & $45\pm12$ & $34{,}3\pm6{,}3$ & $27{,}9\pm4{,}1$ & $22{,}2\pm3{,}1$\\
+KKL puis EKF, \vcomp{} & $16{,}3\pm1{,}2$ & $21{,}6\pm2{,}9$ & $18{,}3\pm1{,}2$ & $14{,}9\pm0{,}9$\\
+KKL puis EKF, \vstd{} & $16{,}2\pm1{,}1$ & $21{,}4\pm2{,}9$ & $19{,}4\pm1{,}3$ & $15{,}5\pm0{,}9$\\
+\addlinespace
+\multicolumn{5}{@{}l}{\emph{(Erreur de cap / $\sigma_{\text{cap}}$)$^2$ (attendu~: 1)}}\\
+EKF seul, \vstd{} & $2{,}3\pm1{,}3$ & $1{,}7\pm0{,}8$ & $2{,}2\pm1{,}1$ & $4{,}1\pm3{,}0$\\
+EKF seul, \vcomp{} & $1{,}2\pm0{,}3$ & $0{,}9\pm0{,}2$ & $0{,}9\pm0{,}1$ & $1{,}1\pm0{,}2$\\
+KKL puis EKF, \vcomp{} & $1{,}2\pm0{,}3$ & $1{,}0\pm0{,}2$ & $1{,}0\pm0{,}1$ & $0{,}9\pm0{,}2$\\
+KKL puis EKF, \vstd{} & $1{,}2\pm0{,}3$ & $1{,}0\pm0{,}2$ & $1{,}2\pm0{,}2$ & $1{,}0\pm0{,}2$\\
+\addlinespace
+\multicolumn{5}{@{}l}{\emph{Erreur de position (m)}}\\
+EKF seul, \vstd{} & $9{,}7\pm0{,}6$ & $585\pm80$ & $15{,}1\pm1{,}9$ & $8{,}7\pm1{,}0$\\
+EKF seul, \vcomp{} & $9{,}8\pm0{,}6$ & $496\pm56$ & $12{,}5\pm0{,}4$ & $7{,}9\pm0{,}3$\\
+KKL puis EKF, \vcomp{} & $9{,}8\pm0{,}6$ & $476\pm53$ & $12{,}2\pm0{,}4$ & $7{,}6\pm0{,}3$\\
+KKL puis EKF, \vstd{} & $9{,}8\pm0{,}6$ & $476\pm54$ & $12{,}7\pm0{,}6$ & $7{,}7\pm0{,}3$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/enchainement.pdf}
+\caption{Enchaînement KKL puis EKF invariant, 30 réalisations. Dans la légende, «~aucun~» désigne la variante \vstd{} et «~les deux~» la variante \vcomp{}. Les courbes en tirets commencent à l'instant où toutes les réalisations ont basculé.}\label{fig:ench}
+\end{figure}
+
+\begin{itemize}
+\item \emph{Le résumé gaussien de l'observateur est cohérent.} À la bascule, son NEES vaut $15{,}6$ pour 15 attendu. Au même instant, les filtres de Kalman lancés seuls sont trop confiants, d'un facteur 3 à 11, alors que leur erreur de cap médiane est la même. Ils ne se trompent pas davantage~: ils se trompent sur leur confiance.
+\item \emph{Cette cohérence se conserve.} Le filtre de Kalman initialisé par l'observateur reste entre 15 et 22 dans toutes les phases, y compris pendant et après la coupure. La perte d'information à la bascule est donc sans conséquence visible.
+\item \emph{Un mauvais départ ne se rattrape pas.} Le filtre lancé seul garde un NEES de 22 à 45 en fin de vol, alors qu'il a reçu ensuite les mêmes mesures. Une covariance fausse à l'alignement fausse toutes les corrections qui suivent.
+\item \emph{Après un alignement correct, la variante de mise à jour n'a plus d'importance.} Les lignes «~KKL puis EKF~» des deux variantes sont identiques aux barres d'erreur près, comme l'annonçait le cas~4 du tableau~\ref{tab:unpas}.
+\item \emph{Le gain porte sur la cohérence plus que sur la précision.} L'erreur de position finale passe de 7,9~m à 7,6~m, le NEES de 22 à 15.
+\item \emph{Les grandes barres d'erreur de la variante \vstd{} seule} viennent de quelques réalisations très défavorables, que l'enchaînement supprime.
+\end{itemize}
+
+\begin{retenir}
+Confier l'alignement à l'observateur KKL puis passer la main au filtre de Kalman invariant donne une incertitude correcte du début à la fin du vol, pour un cap initial incertain de $45^\circ$. Le filtre de Kalman seul, dans les mêmes conditions, reste trop confiant jusqu'au bout.
+\end{retenir}
+
+\clearpage
+%======================================================================
+\section{Recommandations}\label{sec:reco}
+%======================================================================
+
+\subsection{Recommandations générales}
+
+Chaque recommandation est suivie de sa raison et de la section qui l'établit.
+
+\paragraph{1. Écrire l'erreur dans la carte invariante.} Dans ces coordonnées, la matrice~\eqref{eq:A} ne dépend de l'état que par le gradient de gravité. La loi de l'erreur reste presque gaussienne et un filtre de Kalman y est presque optimal en vol établi (section~\ref{sec:res-vol}).
+
+\paragraph{2. Séparer l'alignement du vol.} Ce sont deux problèmes différents. Tant que le cap est incertain de plusieurs dizaines de degrés, ce que l'on sait ne se résume pas par une gaussienne, et un filtre de Kalman devient trop confiant. Une fois le cap connu à quelques degrés, la gaussienne suffit (sections~\ref{sec:res-alignement} et~\ref{sec:enchainement}).
+
+\paragraph{3. À la mise à jour, relinéariser la mesure et changer de carte ensemble.} Ces deux corrections se compensent en partie. Le changement de carte seul crée une information fictive sur le cap. Quand l'incertitude d'attitude est petite, les deux deviennent négligeables (section~\ref{sec:res-maj}).
+
+\paragraph{4. Estimer les biais avec l'attitude, jamais dans un étage séparé.} L'attitude et les biais sont corrélés. Si l'on estime l'un en supposant l'autre connu, chaque étage annonce une incertitude trop petite, d'un facteur deux sur le cap dans nos essais (section~\ref{sec:res-alignement}).
+
+\paragraph{5. Contre les mesures aberrantes, ne pas se contenter de borner l'influence.} Une perte convexe protège la précision mais fausse la covariance. Une perte dont l'influence s'éteint est le minimum~; un modèle explicite du bruit est préférable si la covariance doit rester crédible (section~\ref{sec:res-aberrant}).
+
+\paragraph{6. Juger un estimateur sur sa cohérence, pas seulement sur sa précision.} Dans presque tous les essais, les estimateurs comparés ont des erreurs voisines et des cohérences très différentes. En simulation, l'outil est le NEES. En vol, où l'état vrai est inconnu, on surveille les innovations~; l'observateur KKL fournit de plus un test du $\chi^2$ sur son résidu.
+
+\paragraph{7. Moyenner sur plusieurs réalisations.} Les erreurs standard des tableaux~\ref{tab:graines} et~\ref{tab:ench} sont parfois aussi grandes que les écarts que l'on cherche à mesurer~: une réalisation unique ne permet pas de départager deux variantes proches.
+
+\subsection{Architecture recommandée}
+
+\begin{center}
+\begin{tikzpicture}[>=Latex, box/.style={draw, rounded corners, align=center, minimum height=15mm, text width=37mm, inner sep=2mm}]
+\node[box, fill=gray!10, text width=27mm] (mes) {Centrale inertielle,\\GPS,\\vitesse nulle};
+\node[box, fill=blue!6, right=9mm of mes] (kkl) {\textbf{Étage 1~: alignement}\\Observateur KKL,\\biais dans l'état};
+\node[box, fill=green!7, right=24mm of kkl] (ekf) {\textbf{Étage 2~: vol}\\EKF invariant,\\perte de Cauchy};
+\node[box, fill=gray!10, below=8mm of ekf] (out) {État estimé\\et covariance};
+\draw[->] (mes) -- (kkl);
+\draw[->] (kkl) -- node[above, font=\footnotesize]{bascule} node[below, font=\footnotesize]{$\sigma_{\text{cap}}<3^\circ$} (ekf);
+\draw[->] (ekf) -- (out);
+\draw[->] (mes.north) -- ++(0,5mm) -| (ekf.north);
+\end{tikzpicture}
+\end{center}
+
+\paragraph{Étage 1, de la mise en route à la fin de l'alignement~: l'observateur KKL.}
+\begin{itemize}
+\item \emph{Rôle.} Estimer l'attitude, la vitesse, la position et les biais sans point de départ ni linéarisation, et fournir la loi de l'attitude.
+\item \emph{Réglages utilisés.} Quatre moyennes exponentielles par axe de mesure, de constantes de temps 6, 20, 60 et 180~s~; biais dans l'état~; treize récurrences linéaires de taille 15.
+\item \emph{Critère d'arrêt.} L'écart-type du cap passe sous $3^\circ$, ce qui arrive une vingtaine de secondes après le début de l'accélération.
+\end{itemize}
+
+\paragraph{Bascule.} La moyenne et la covariance de la loi de l'observateur, exprimées dans la carte invariante, initialisent le filtre de Kalman. Ce résumé est cohérent (NEES de 15,6 pour 15 attendu).
+
+\paragraph{Étage 2, en vol~: le filtre de Kalman étendu invariant.}
+\begin{itemize}
+\item \emph{Propagation} avec le gradient de gravité dans la matrice~\eqref{eq:A}, qui porte l'effet Schuler.
+\item \emph{Mise à jour} selon l'algorithme~\ref{alg:maj} (variante \vcomp{}). Après un alignement correct, la variante \vstd{} donne les mêmes résultats~; le reset seul reste à proscrire.
+\item \emph{Mesures GPS} pondérées par une perte de Cauchy de seuil $c=3$, pour qu'un point aberrant ne déplace pas l'estimée.
+\end{itemize}
+
+\paragraph{Performance attendue.} Avec les capteurs du tableau~\ref{tab:params} et un cap initial incertain de $45^\circ$~: un NEES entre 15 et 22 dans toutes les phases, une erreur de position de 7,6~m en fin de vol, et une dérive d'environ 480~m en moyenne pendant 300~s sans GPS, correctement annoncée par la covariance (tableau~\ref{tab:ench}).
+
+\subsection{Ce qu'il ne faut pas faire}
+
+\begin{piege}
+\begin{itemize}
+\item Appliquer le reset de covariance sans relinéariser la mesure.
+\item Lancer un filtre de Kalman seul avec plusieurs dizaines de degrés d'incertitude sur le cap, et faire confiance à sa covariance.
+\item Estimer les biais dans un étage séparé de l'attitude.
+\item Utiliser la covariance issue d'une perte $\ell_1$ ou de Huber comme mesure d'incertitude.
+\item Utiliser un filtre particulaire sans recuit ni régularisation sur ce système~: il s'effondre au retour du GPS.
+\item Embarquer l'estimateur à horizon glissant~: il coûte vingt fois plus pour le même résultat en vol. Il reste un bon outil d'analyse hors ligne.
+\end{itemize}
+\end{piege}
+
+%======================================================================
+\section{Domaine de validité et perspectives}\label{sec:validite}
+%======================================================================
+
+\subsection{Domaine de validité}
+
+\begin{itemize}
+\item \textbf{Capteurs.} Les conclusions valent pour une centrale de la classe du tableau~\ref{tab:params} (biais de $10^\circ$/h et 1~mg, bruit blanc faible) et un GPS à 10~m toutes les 5~s. Avec une centrale de type MEMS, le bruit de processus cesse d'être négligeable~: le filtre invariant reste le choix naturel pour le vol, mais l'observateur KKL, qui néglige ce bruit dans sa covariance, doit être revu.
+\item \textbf{Modèle exact.} Les estimateurs connaissent le vrai modèle et les vraies statistiques de bruit. Le classement peut changer avec un modèle erroné.
+\item \textbf{Enchaînement.} Il est évalué sans mesure aberrante et sans coupure GPS pendant l'alignement. La perte de Cauchy de l'étage de vol est évaluée seule (section~\ref{sec:res-aberrant}), pas dans l'enchaînement.
+\item \textbf{Observateur KKL.} L'application $T$ est développée au premier ordre autour de biais nuls, ce qui limite l'alignement à environ deux minutes sans recentrage. Son comportement pendant une coupure GPS n'est pas évalué.
+\item \textbf{Filtre particulaire.} Il sert de référence, mais sa covariance dépend de la largeur du noyau de régularisation, et une mesure aberrante arrivant comme premier point après une coupure GPS le trompe durablement avec 3000 particules.
+\item \textbf{Niveau de preuve.} Plusieurs résultats reposent sur une seule réalisation (tableau~\ref{tab:preuve}).
+\item \textbf{Modélisation.} Biais additifs, Terre sphérique.
+\end{itemize}
+
+\subsection{Perspectives}
+
+Par ordre de priorité.
+\begin{enumerate}
+\item Répéter l'essai d'enchaînement avec les caractéristiques d'une centrale de moindre qualité, et avec des mesures aberrantes.
+\item Évaluer une coupure GPS pendant l'alignement, et recentrer le développement en les biais de l'observateur KKL pour des alignements longs.
+\item Introduire le bruit de processus dans la covariance $\Sigma_k$ de l'observateur KKL.
+\item Ajouter à la mise à jour du filtre invariant le terme d'ordre deux de la remarque~\ref{rem:ordre2}.
+\item Étendre l'analyse à une représentation des biais dans un groupe tangent.
+\item Pour les bruits non gaussiens~: remplacer le coût d'arrivée gaussien de l'horizon glissant par un objet compatible avec des pertes non quadratiques, et étudier une perte $\ell_1$ sur le bruit de processus.
+\end{enumerate}
 
 \begin{thebibliography}{99}\small
 \bibitem{zakai} M. Zakai. On the optimal filtering of diffusion processes. \emph{Zeitschrift für Wahrscheinlichkeitstheorie und verwandte Gebiete}, 11:230--243, 1969.
