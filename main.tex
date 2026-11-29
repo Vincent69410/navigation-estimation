@@ -14,7 +14,7 @@
 \usepackage{courier}
 \usepackage[ruled,vlined,french,onelanguage]{algorithm2e}
 \usepackage{tikz}
-\usetikzlibrary{arrows.meta,positioning}
+\usetikzlibrary{arrows.meta,positioning,decorations.pathreplacing}
 \usepackage[most]{tcolorbox}
 \usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
 
@@ -47,8 +47,11 @@
 \newcommand{\vstd}{\textsf{standard}}
 \newcommand{\vreset}{\textsf{reset seul}}
 \newcommand{\vcomp}{\textsf{complète}}
+\theoremstyle{plain}
+\newtheorem{proposition}{Proposition}
 \theoremstyle{definition}
 \newtheorem{remarque}{Remarque}
+\renewcommand{\proofname}{Démonstration}
 \newtcolorbox{idee}{colback=blue!4,colframe=blue!45!black,fonttitle=\bfseries,title={L'idée en bref},left=2mm,right=2mm,top=1mm,bottom=1mm}
 \newtcolorbox{retenir}{colback=green!5,colframe=green!35!black,fonttitle=\bfseries,title={À retenir},left=2mm,right=2mm,top=1mm,bottom=1mm}
 \newtcolorbox{piege}{colback=red!4,colframe=red!50!black,fonttitle=\bfseries,title={Piège à éviter},left=2mm,right=2mm,top=1mm,bottom=1mm}
@@ -66,7 +69,7 @@
 \end{center}
 
 \begin{abstract}
-Ce rapport compare quatre familles d'estimateurs pour la navigation inertielle aidée par GPS, sur un modèle à 15 états en repère terrestre (Terre sphérique en rotation, gravité dépendant de la position)~: un filtre de Kalman étendu invariant, un filtre particulaire Rao-Blackwellisé, un estimateur à horizon glissant à énergie minimale et un observateur de Kazantzis--Kravaris--Luenberger (KKL). Chaque estimateur est jugé sur sa précision, sur son coût, et surtout sur la \emph{cohérence} de l'incertitude qu'il annonce. Quatre résultats se dégagent. En vol établi, le filtre de Kalman invariant est aussi précis et aussi cohérent que les méthodes qui calculent la loi complète de l'état, pour un coût vingt fois moindre. Pendant l'alignement, tant que le cap est incertain de plusieurs dizaines de degrés, la loi de l'état n'est pas gaussienne et le filtre de Kalman devient trop confiant~; un observateur KKL, dont l'application de changement de coordonnées est ici explicite, fournit alors la bonne loi à faible coût, à condition d'estimer les biais en même temps que l'attitude. La mise à jour du filtre de Kalman fait intervenir deux corrections géométriques qui vont ensemble~: n'appliquer que l'une des deux dégrade le filtre. Enfin, enchaîner l'observateur KKL pendant l'alignement puis le filtre de Kalman en vol donne, sur 30 réalisations, une incertitude correcte dans toutes les phases de vol, coupure GPS comprise. Le rapport se termine par des recommandations et par leur domaine de validité.
+Ce rapport compare quatre familles d'estimateurs pour la navigation inertielle aidée par GPS, sur un modèle à 15 états en repère terrestre (Terre sphérique en rotation, gravité dépendant de la position)~: un filtre de Kalman étendu invariant, un filtre particulaire Rao-Blackwellisé, un estimateur à horizon glissant à énergie minimale et un observateur de Kazantzis--Kravaris--Luenberger (KKL). Chaque estimateur est jugé sur sa précision, sur son coût, et surtout sur la \emph{cohérence} de l'incertitude qu'il annonce. Quatre résultats se dégagent. En vol établi, le filtre de Kalman invariant est aussi précis et aussi cohérent que les méthodes qui calculent la loi complète de l'état, pour un coût vingt fois moindre. Pendant l'alignement, tant que le cap est incertain de plusieurs dizaines de degrés, la loi de l'état n'est pas gaussienne et le filtre de Kalman devient trop confiant~; un observateur KKL, dont l'application de changement de coordonnées est ici explicite, fournit alors la bonne loi à faible coût, à condition d'estimer les biais en même temps que l'attitude. On montre pour cela que le bruit de mesure se propage exactement dans les coordonnées de cet observateur, ce qui donne une vraisemblance et une région de confiance en forme close~; à notre connaissance, cette mesure d'incertitude est nouvelle pour les observateurs KKL. La mise à jour du filtre de Kalman fait intervenir deux corrections géométriques qui vont ensemble~: n'appliquer que l'une des deux dégrade le filtre. Enfin, enchaîner l'observateur KKL pendant l'alignement puis le filtre de Kalman en vol donne, sur 30 réalisations, une incertitude correcte dans toutes les phases de vol, coupure GPS comprise. Le rapport se termine par des recommandations et par leur domaine de validité.
 \end{abstract}
 
 \tableofcontents
@@ -296,24 +299,34 @@ avec $\ell$ la densité du bruit de mesure, gaussienne ou non. Une discrétisati
 
 On ne résout donc pas ces équations directement. On les approche par une méthode de Monte-Carlo~: la densité $p$ est représentée par un nuage de points pondérés, les \emph{particules}, que l'on fait avancer avec le modèle et que l'on repondère à chaque mesure. C'est le filtre particulaire de la section~\ref{sec:pf}. Dans la suite, le «~point de vue de Zakai~» désigne ce filtre~: il vise la même loi que l'équation de Zakai, sans jamais résoudre l'équation elle-même.
 
-\subsection{Énergie minimale~: Mortensen}
+\subsection{Énergie minimale~: Mortensen}\label{sec:mortensen}
 
-Mortensen~\cite{mortensen} remplace les bruits par des perturbations déterministes $w$ et retient la trajectoire qui explique les mesures avec la plus petite énergie. Pour $\dot x=f(x)+\sigma w$ et une perte de mesure $\psi$, la fonction valeur
-\begin{equation}
-V(t,x)=\min_{w,\ x(t)=x}\ V_0(x(0))+\int_0^t\Bigl(\tfrac12|w|^2+\psi\bigl(y-h(x)\bigr)\Bigr)\dd s,
-\qquad \hat x(t)=\arg\min_xV(t,x),
+Mortensen~\cite{mortensen} pose le problème sans probabilités. Les bruits sont remplacés par des \emph{perturbations} inconnues mais déterministes, et l'on cherche la trajectoire qui explique les mesures en demandant le moins de perturbation possible. La quantité de perturbation est appelée \emph{énergie}.
+
+Pour un modèle $\dot x=f(x)+\sigma w$, où $w$ est la perturbation, et une pénalité de mesure $\psi$, on définit la \emph{fonction valeur}
+\begin{equation}\label{eq:valeur}
+V(t,x)=\min_{w(\cdot)\ \text{tel que}\ x(t)=x}\ \Bigl[\ V_0\bigl(x(0)\bigr)+\int_0^t\Bigl(\tfrac12|w(s)|^2+\psi\bigl(y(s)-h(x(s))\bigr)\Bigr)\dd s\ \Bigr].
 \end{equation}
-vérifie une équation de Hamilton--Jacobi en temps direct,
+Elle se lit ainsi~: $V(t,x)$ est le coût minimal qu'il faut payer pour que l'état vaille $x$ à l'instant $t$, compte tenu de tout ce qui a été mesuré jusque-là. Ce coût a trois origines~: l'écart à ce que l'on savait au départ ($V_0$), la perturbation qu'il a fallu supposer ($\tfrac12|w|^2$), et le désaccord avec les mesures ($\psi$). Un état $x$ de coût faible est plausible, un état de coût élevé ne l'est pas. L'estimée est l'état le moins coûteux,
+\begin{equation}
+\hat x(t)=\arg\min_xV(t,x).
+\end{equation}
+
+\paragraph{Lien avec les probabilités.} Quand les bruits sont gaussiens et $\psi$ quadratique, le coût entre crochets dans~\eqref{eq:valeur} est, à une constante près, l'opposé du logarithme de la densité de probabilité de la trajectoire sachant les mesures. Minimiser l'énergie revient alors à chercher la trajectoire la plus probable. Plus précisément, avec des bruits d'amplitude $\sqrt\epsilon$, la densité de Zakai se comporte comme $q^\epsilon\asymp e^{-V/\epsilon}$ quand $\epsilon\to0$~\cite{hijab,jamesbaras}. On en retient une règle de lecture utilisée dans tout le rapport~: \emph{$e^{-V}$ joue le rôle d'une densité}, et une différence de coût $V(t,x)-V(t,\hat x)$ mesure à quel point $x$ est moins plausible que l'estimée.
+
+\paragraph{L'équation vérifiée par $V$.} La fonction valeur obéit à une équation de Hamilton--Jacobi, intégrée dans le sens du temps~:
 \begin{equation}\label{eq:hjb}
 \partial_tV+\nabla V\cdot f+\tfrac12\,\nabla V^\T\sigma\sigma^\T\nabla V=\psi\bigl(y-h(x)\bigr).
 \end{equation}
-Le lien avec Zakai est la transformée logarithmique~: avec des bruits d'amplitude $\sqrt\epsilon$ et $\psi$ quadratique, $q^\epsilon\asymp e^{-V/\epsilon}$ quand $\epsilon\to0$~\cite{hijab,jamesbaras}. L'équation de Fokker--Planck est linéaire dans l'algèbre $(+,\times)$, celle de Hamilton--Jacobi l'est dans $(\min,+)$, et la formule de Bayes $q^+=q\cdot\ell$ devient $V^+=V+\psi$.
+Elle est à Mortensen ce que l'équation de Zakai est au filtrage probabiliste. L'équation de Fokker--Planck est linéaire pour les opérations $(+,\times)$, celle de Hamilton--Jacobi l'est pour $(\min,+)$, et la formule de Bayes $q^+=q\cdot\ell$ devient $V^+=V+\psi$~: prendre en compte une mesure, c'est ajouter sa pénalité au coût.
 
-Un calcul formel, en supposant $V$ de classe $C^2$ avec un minimiseur unique non dégénéré, donne en dérivant $\nabla V(t,\hat x(t))=0$~:
+\paragraph{La même difficulté que pour Zakai.} Résoudre~\eqref{eq:hjb} demande de connaître $V(t,x)$ pour \emph{tous} les états $x$, donc de discrétiser un espace de dimension 15. C'est aussi impossible que pour l'équation de Zakai. La section~\ref{sec:mhe} montre comment contourner l'obstacle~: au lieu de calculer $V$ partout, on calcule directement son minimum, par optimisation sur les trajectoires.
+
+\paragraph{Ce que devient l'estimée.} Un calcul formel, en supposant $V$ deux fois dérivable avec un minimiseur unique, donne en dérivant la condition $\nabla V(t,\hat x(t))=0$~:
 \begin{equation}\label{eq:mortensen-estimee}
 \dot{\hat x}=f(\hat x)+\bigl(\nabla^2V(t,\hat x)\bigr)^{-1}\,\nabla h(\hat x)^\T\,\psi'\bigl(y-h(\hat x)\bigr).
 \end{equation}
-Pour $\psi$ quadratique on retrouve un gain de Kalman avec $P=(\nabla^2V)^{-1}$~; pour la perte de Huber, $\psi'$ est une saturation de l'innovation. Ce calcul n'est pas un résultat~: pour $\ell_1$ la fonction valeur n'est pas lisse, et l'équation du hessien fait intervenir les dérivées troisièmes de $V$.
+L'estimée suit le modèle, corrigé par un terme proportionnel à la dérivée de la pénalité. L'inverse de la hessienne de $V$ joue le rôle d'un gain. Pour $\psi$ quadratique, on retrouve un filtre de Kalman avec $P=(\nabla^2V)^{-1}$~; pour la perte de Huber, $\psi'$ est une saturation, et la correction est bornée. Ce calcul n'est qu'indicatif~: pour la perte $\ell_1$ la fonction valeur n'est pas lisse, et l'évolution de la hessienne fait intervenir les dérivées troisièmes de $V$.
 
 \subsection{Troncature gaussienne}
 
@@ -516,142 +529,435 @@ Le filtre particulaire donne la loi la plus fidèle, et il sert ici d'étalon. I
 \section{Estimateur à horizon glissant à énergie minimale}\label{sec:mhe}
 
 \begin{idee}
-À chaque mesure, on cherche la \emph{trajectoire récente} (ici, la dernière minute) qui explique le mieux les mesures, en supposant que les perturbations ont été aussi petites que possible. C'est un problème d'optimisation, résolu de nouveau à chaque mesure. L'incertitude se lit sur le coût~: si s'écarter un peu de la solution coûte cher, on est sûr de soi~; si le coût est presque plat, on ne l'est pas. L'intérêt de cette approche est de pouvoir changer librement la façon de pénaliser les écarts de mesure, donc de traiter des bruits non gaussiens.
+À chaque mesure, on cherche la \emph{trajectoire récente} (ici, la dernière minute) qui explique le mieux les mesures, en supposant que les perturbations ont été aussi petites que possible. C'est un problème d'optimisation, résolu de nouveau à chaque mesure. Tout ce qui est plus ancien que la fenêtre est résumé par une estimée et une covariance. L'incertitude se lit sur le coût~: si s'écarter un peu de la solution coûte cher, on est sûr de soi~; si le coût est presque plat, on ne l'est pas. L'intérêt de cette approche est de pouvoir changer librement la façon de pénaliser les écarts de mesure, donc de traiter des bruits non gaussiens.
 \end{idee}
-%======================================================================
 
-\subsection{Formulation}
+Cette section part du problème de Mortensen (section~\ref{sec:mortensen}) et arrive, en trois étapes, à l'algorithme utilisé~: on remplace le calcul de la fonction valeur par une optimisation sur les trajectoires, on limite cette optimisation à une fenêtre glissante, puis on choisit des variables qui rendent le calcul bien conditionné.
 
-La fenêtre contient $n\le L$ intervalles entre époques de mesure. Les inconnues sont les perturbations \emph{blanchies} $\zeta=(w_{-1},w_0,\dots,w_{n-1})\in\RR^{15(n+1)}$, et la trajectoire s'obtient par tir~:
+\subsection{Première étape~: de la fonction valeur à une optimisation sur les trajectoires}
+
+\paragraph{Version discrète du problème.} On note $x_0,x_1,\dots,x_k$ les états aux époques de mesure (toutes les 5~s). Entre deux époques, le modèle avance l'état, et une perturbation $d_j\in\RR^{15}$ l'en écarte~:
+\begin{equation}\label{eq:dyn-pert}
+x_{j+1}=\Phi_j(x_j)\bp d_j ,
+\end{equation}
+où $\Phi_j$ intègre le modèle sur les 50 pas inertiels de l'intervalle $j$. La perturbation $d_j$ représente l'effet cumulé des bruits inertiels sur cet intervalle~; on note $Q_j$ sa covariance. Le coût d'une trajectoire complète depuis le départ est
+\begin{equation}\label{eq:cout-complet}
+\mathcal J_k=\underbrace{\tfrac12\bigl|x_0\ominus\bar x_{\text{init}}\bigr|^2_{P_{\text{init}}^{-1}}}_{\text{écart à l'a priori}}
++\underbrace{\sum_{j=0}^{k-1}\tfrac12\,|d_j|^2_{Q_j^{-1}}}_{\text{énergie des perturbations}}
++\underbrace{\sum_{j=1}^{k}\psi\!\left(\frac{|y_j-h(x_j)|}{\sigma_j}\right)}_{\text{désaccord avec les mesures}},
+\end{equation}
+où $x\ominus\bar x$ désigne l'erreur dans la carte invariante de la section~\ref{sec:carte}, et $|v|^2_{M}=v^\T Mv$. On reconnaît les trois termes de~\eqref{eq:valeur}. Chaque terme est pondéré par l'inverse d'une covariance~: une perturbation coûte d'autant plus cher que le bruit correspondant est faible.
+
+\paragraph{L'idée clé.} La fonction valeur est $V_k(x)=\min\{\mathcal J_k\ :\ x_k=x\}$, et l'estimée est son minimiseur. Or minimiser $V_k$ sur $x$ revient à minimiser $\mathcal J_k$ sur toute la trajectoire, sans contrainte sur le dernier état~:
+\begin{equation}\label{eq:info-complete}
+\hat x_k=\text{dernier état de la trajectoire qui minimise }\mathcal J_k .
+\end{equation}
+On n'a donc pas besoin de connaître $V_k(x)$ pour tous les $x$~: il suffit de résoudre \emph{un} problème d'optimisation, dont les inconnues sont l'état initial et les perturbations. C'est ainsi que l'on échappe à la discrétisation d'un espace de dimension 15. L'estimateur~\eqref{eq:info-complete} est dit \emph{à information complète}, car il utilise toutes les mesures depuis le départ.
+
+\paragraph{Son défaut.} Le nombre d'inconnues, $15\,(k+1)$, grandit à chaque mesure. Après dix minutes de vol, il faudrait optimiser sur 120 intervalles à chaque nouvelle mesure. D'où la deuxième étape.
+
+\subsection{Deuxième étape~: le passage à l'horizon glissant}\label{sec:glissant}
+
+\paragraph{Un principe exact.} La fonction valeur se construit de proche en proche. Pour passer de l'époque $j$ à l'époque $j+1$, on avance d'un intervalle en payant la perturbation, puis on ajoute la pénalité de la nouvelle mesure~:
+\begin{equation}\label{eq:prog-dyn}
+V_{j+1}(x')=\min_{x,\,d\ :\ \Phi_j(x)\,\bp\, d\,=\,x'}\Bigl[V_j(x)+\tfrac12|d|^2_{Q_j^{-1}}\Bigr]+\psi\!\left(\frac{|y_{j+1}-h(x')|}{\sigma_{j+1}}\right).
+\end{equation}
+C'est le principe de la programmation dynamique, version discrète de l'équation de Hamilton--Jacobi~\eqref{eq:hjb}. En l'appliquant $n$ fois de suite à partir de l'époque $m=k-n$, on obtient
+\begin{equation}\label{eq:fenetre-exacte}
+\min\mathcal J_k=\min_{x_m,\,d_m,\dots,d_{k-1}}\Bigl[\ \underbrace{V_m(x_m)}_{\text{coût d'arrivée}}+\sum_{j=m}^{k-1}\tfrac12|d_j|^2_{Q_j^{-1}}+\sum_{j=m+1}^{k}\psi\!\left(\frac{|y_j-h(x_j)|}{\sigma_j}\right)\Bigr].
+\end{equation}
+Cette identité est exacte. Elle dit que tout le passé antérieur à l'époque $m$ n'intervient que par la fonction $V_m$, appelée \emph{coût d'arrivée}. Si l'on connaissait $V_m$, on pourrait oublier toutes les mesures antérieures et n'optimiser que sur les $n$ derniers intervalles, sans rien perdre.
+
+\paragraph{L'approximation.} On ne connaît pas $V_m$~: c'est précisément la fonction de 15 variables que l'on a renoncé à calculer. On la remplace par une fonction quadratique,
+\begin{equation}\label{eq:arrivee}
+V_m(x)\ \approx\ \text{constante}+\tfrac12\bigl|x\ominus\bar x_m\bigr|^2_{P_m^{-1}} ,
+\end{equation}
+c'est-à-dire par une estimée $\bar x_m$ et une covariance $P_m$. Ce couple est tenu à jour par un filtre de Kalman étendu, ce qui est cohérent~: la section~\ref{sec:cadre} a montré que le filtre de Kalman est exactement la récurrence~\eqref{eq:prog-dyn} dans laquelle on force $V$ à rester quadratique. L'estimateur à horizon glissant est donc un \emph{compromis}~: exact à l'intérieur de la fenêtre, gaussien en dehors (figure~\ref{fig:fenetre}).
+
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[>=Latex, x=1.6cm, y=1cm]
+\fill[gray!18] (-2.75,-0.5) rectangle (-0.3,0.5);
+\node[align=center, font=\footnotesize] at (-1.52,0) {passé résumé par\\le coût d'arrivée\\$(\bar x_0,P_0)$};
+\draw[->] (-0.3,0) -- (5.9,0) node[right, font=\footnotesize] {temps};
+\foreach \j/\lab in {0/0,1/1,2/2,4/n-1,5/n} {
+  \fill (\j,0) circle (2pt);
+  \node[below=3pt, font=\footnotesize] at (\j,0) {$x_{\lab}$};
+}
+\node[fill=white, inner sep=2pt, font=\footnotesize] at (3,0) {$\cdots$};
+\foreach \j/\lab in {1/1,2/2,4/n-1,5/n} {
+  \draw[->, blue!60!black] (\j,0.95) -- (\j,0.12);
+  \node[above, font=\footnotesize, blue!60!black] at (\j,0.95) {$y_{\lab}$};
+}
+\foreach \x/\lab in {0.5/0,1.5/1,4.5/n-1} {
+  \node[above, font=\scriptsize] at (\x,0) {$d_{\lab}$};
+}
+\draw[decorate, decoration={brace, mirror, amplitude=5pt}] (0,-0.8) -- (5,-0.8)
+  node[midway, below=7pt, font=\footnotesize] {fenêtre~: $n\le L$ intervalles, trajectoire recalculée à chaque mesure};
+\node[font=\footnotesize] at (5,1.75) {instant courant};
+\end{tikzpicture}
+\caption{Principe de l'horizon glissant. Les n\oe uds $x_j$ sont les états aux époques de mesure, les $d_j$ les perturbations, les $y_j$ les mesures. Tout ce qui précède le premier n\oe ud est résumé par une estimée et une covariance.}\label{fig:fenetre}
+\end{figure}
+
+\paragraph{Ce que l'on gagne à l'intérieur de la fenêtre.} Les mesures de la fenêtre sont retraitées à chaque résolution, avec le recul apporté par les mesures suivantes. Deux conséquences~:
+\begin{itemize}
+\item les non-linéarités sont traitées par itération, et non par une linéarisation unique autour d'une estimée encore imprécise~;
+\item avec une perte robuste, le poids donné à une mesure peut être révisé tant qu'elle est dans la fenêtre. Un point d'abord jugé normal peut être reconnu aberrant quelques secondes plus tard, et inversement.
+\end{itemize}
+
+\paragraph{Ce que l'on perd en dehors.} L'information plus ancienne que la fenêtre est figée sous forme gaussienne. Si la loi était alors loin d'une gaussienne (cap très incertain, par exemple), cette forme est perdue. De même, une pénalité robuste appliquée à une mesure qui sort de la fenêtre est remplacée par une pénalité quadratique pondérée.
+
+\paragraph{Les deux cas limites.} Avec une fenêtre de longueur nulle, on retrouve un filtre de Kalman étendu (itéré). Avec une fenêtre qui couvre tout le vol, on retrouve l'estimateur à information complète~\eqref{eq:info-complete}, c'est-à-dire Mortensen sans approximation. La longueur $L$ règle donc le compromis entre coût et fidélité. Il faut qu'elle couvre la durée pendant laquelle les non-linéarités comptent~: ici $L=12$ intervalles, soit 60~s, alors que le cap s'aligne en une vingtaine de secondes. Le cadre général, et les conditions de stabilité sur le coût d'arrivée, sont dans~\cite{rao}.
+
+\paragraph{Quelle information dans le coût d'arrivée.} Le couple $(\bar x_m,P_m)$ ne doit contenir que les mesures \emph{antérieures ou égales} à l'époque $m$. S'il contenait de l'information tirée des mesures de la fenêtre, celles-ci seraient comptées deux fois. Le filtre de Kalman qui tient à jour le coût d'arrivée fonctionne donc avec $L$ époques de retard sur l'instant courant.
+
+\subsection{Troisième étape~: des variables bien conditionnées}
+
+Dans la suite, les n\oe uds de la fenêtre sont renumérotés de $0$ à $n$, avec $n\le L$, et le coût d'arrivée est noté $(\bar x_0,P_0)$.
+
+\paragraph{La difficulté.} La centrale est très bonne, donc les covariances $Q_j$ sont minuscules. Sur un intervalle de 5~s, l'écart-type de la perturbation est de l'ordre de $3\cdot10^{-7}$~rad sur l'attitude, d'un millimètre par seconde sur la vitesse et de quelques millimètres sur la position, alors que le GPS est précis à 10~m. Dans le coût~\eqref{eq:cout-complet}, le poids d'un écart de position vaut $1/\sigma^2$~: celui d'une perturbation dépasse donc celui d'une mesure GPS de sept ordres de grandeur, et l'écart est encore plus grand pour l'attitude. Les équations qui en découlent sont trop mal conditionnées pour être résolues en double précision.
+
+\paragraph{Le remède.} On change d'inconnues. Au lieu de l'état initial et des perturbations, on prend leurs versions \emph{blanchies}, c'est-à-dire divisées par leur écart-type~:
+\begin{equation}
+w_{-1}=P_0^{-1/2}\bigl(x_0\ominus\bar x_0\bigr),\qquad w_j=Q_j^{-1/2}\,d_j ,\qquad
+\zeta=(w_{-1},w_0,\dots,w_{n-1})\in\RR^{15(n+1)} .
+\end{equation}
+La trajectoire se reconstruit à partir de $\zeta$ par simulation, opération appelée \emph{tir}~:
 \begin{equation}\label{eq:tir}
 x_0=\bar x_0\bp P_0^{1/2}w_{-1},\qquad x_{j+1}=\Phi_j(x_j)\bp Q_j^{1/2}w_j ,
 \end{equation}
-où $\Phi_j$ intègre le modèle sur l'intervalle $j$, $Q_j$ est la covariance du bruit de processus cumulée sur cet intervalle, et $(\bar x_0,P_0)$ est le coût d'arrivée. On minimise
+et le coût devient
 \begin{equation}\label{eq:cout}
 V(\zeta)=\tfrac12|\zeta|^2+\sum_{j=1}^n\psi\!\left(\frac{|y_j-h(x_j)|}{\sigma_j}\right),
 \end{equation}
-avec $\psi$ dans le tableau~\ref{tab:pertes}. C'est la version discrète du problème de Mortensen~; le cadre à horizon glissant est celui de~\cite{rao}. Le choix des variables blanchies est essentiel~: les $Q_j$ sont minuscules (bruit inertiel faible), et une formulation en défauts $\|x_{j+1}\ominus\Phi_j(x_j)\|^2_{Q_j^{-1}}$ serait très mal conditionnée.
+avec $\psi$ dans le tableau~\ref{tab:pertes}. Le premier terme regroupe l'écart à l'a priori et l'énergie des perturbations, tous deux ramenés à la même échelle. Toutes les inconnues sont sans dimension et d'ordre un, et le problème est bien conditionné quelle que soit la qualité de la centrale. Le tir garantit de plus que la trajectoire respecte toujours le modèle.
 
-\subsection{Résolution}
+\subsection{Résolution numérique}
 
-Soit $D_j=\partial x_j/\partial\zeta$ la sensibilité du n\oe ud $j$, exprimée dans la carte de $x_j$. Elle vérifie
-\begin{equation}
+Le coût~\eqref{eq:cout} est minimisé par la méthode de Gauss--Newton, qui remplace à chaque itération le problème par un problème de moindres carrés linéaires.
+
+\paragraph{Sensibilités.} Il faut savoir comment chaque n\oe ud réagit à une variation de $\zeta$. On note $D_j=\partial x_j/\partial\zeta$ cette sensibilité, exprimée dans la carte du n\oe ud $x_j$. Elle se calcule par la même récurrence que le tir~:
+\begin{equation}\label{eq:sens}
 D_0=\bigl[\ \Jr\bigl(P_0^{1/2}w_{-1}\bigr)P_0^{1/2}\ \ 0\ \cdots\ 0\ \bigr],\qquad
 D_{j+1}=F_jD_j+\bigl[\ 0\ \cdots\ Q_j^{1/2}\ \cdots\ 0\ \bigr],
 \end{equation}
-où $F_j$ est le produit des matrices de transition de l'intervalle. Le jacobien à droite dans $D_0$ est indispensable~: sans lui, la direction de Gauss--Newton n'est plus une direction de descente quand la correction d'attitude du premier n\oe ud est grande, et l'algorithme se bloque. Avec $J_j=-H(x_j)D_j/\sigma_j$ et les poids $w_j=\psi'(s_j)/s_j$,
+où $F_j$ est le produit des 50 matrices de transition de l'intervalle $j$, et où $Q_j$ s'accumule par $Q\leftarrow F\,Q\,F^\T+Q_{\text{pas}}$. Le jacobien à droite $\Jr$ dans $D_0$ vient de ce que le premier n\oe ud est obtenu par un déplacement fini sur le groupe. Il est indispensable~: sans lui, la direction calculée n'est plus une direction de descente quand la correction d'attitude du premier n\oe ud est grande, et l'algorithme se bloque.
+
+\paragraph{Une itération.} On note $r_j=(y_j-h(x_j))/\sigma_j$ le résidu blanchi de la mesure $j$, $s_j=|r_j|$ sa norme, et $J_j=-H(x_j)\,D_j/\sigma_j$ sa dérivée par rapport à $\zeta$. La pénalité $\psi$ est prise en compte par des poids $w_j=\psi'(s_j)/s_j$, recalculés à chaque itération (moindres carrés repondérés). La correction $\Delta\zeta$ résout
 \begin{equation}\label{eq:gn}
-\Bigl(I+\sum_jw_j\,J_j^\T J_j\Bigr)\Delta\zeta=-\Bigl(\zeta+\sum_jw_j\,J_j^\T r_j\Bigr),\qquad r_j=\frac{y_j-h(x_j)}{\sigma_j}.
+\Bigl(I+\sum_jw_j\,J_j^\T J_j\Bigr)\Delta\zeta=-\Bigl(\zeta+\sum_jw_j\,J_j^\T r_j\Bigr).
 \end{equation}
-La hessienne approchée $I+\sum w_jJ_j^\T J_j$ est bien conditionnée par construction. Le pas est amorti (Levenberg--Marquardt) s'il ne fait pas décroître le vrai coût, évalué par un nouveau tir.
+La matrice du membre de gauche est l'identité plus une matrice positive~: elle est toujours inversible et bien conditionnée, ce qui est le bénéfice des variables blanchies. Pour une perte quadratique, tous les poids valent 1. Pour les pertes robustes, un grand résidu reçoit un petit poids.
 
-\subsection{Mesures d'incertitude}
+\paragraph{Garde-fou.} Après chaque correction, on refait un tir et on vérifie que le vrai coût~\eqref{eq:cout} a diminué. Sinon, la correction est amortie (méthode de Levenberg--Marquardt)~: on ajoute $\lambda I$ à la matrice de~\eqref{eq:gn}, avec $\lambda$ croissant, jusqu'à obtenir une décroissance.
 
-\paragraph{Approximation de Laplace.} La covariance de l'état courant est
+\paragraph{Réglages utilisés.} Les matrices $F_j$ et $Q_j^{1/2}$ sont calculées une fois par résolution~; dans la carte invariante elles dépendent très peu de l'état. Les n\oe uds, les résidus et les jacobiennes de mesure sont recalculés à chaque itération. On s'arrête quand la plus grande composante de $\Delta\zeta$ passe sous $10^{-2}$, et au plus tard après 4 itérations. La résolution part de la solution de l'époque précédente, complétée par $w_n=0$ pour le nouvel intervalle, c'est-à-dire par une simple prédiction.
+
+\subsection{Le glissement de la fenêtre}\label{sec:glissement}
+
+Quand la fenêtre contient plus de $L$ intervalles, on en retire le plus ancien et l'on fait avancer le coût d'arrivée d'une époque. C'est la traduction, sous forme quadratique, de la récurrence~\eqref{eq:prog-dyn}.
+\begin{enumerate}
+\item \textbf{Prédiction.} L'estimée d'arrivée est propagée sur le premier intervalle, et sa covariance suit~: $\bar x\leftarrow\Phi_0(\bar x_0)$, $P\leftarrow F_0P_0F_0^\T+Q_0$.
+\item \textbf{Correction.} La mesure du n\oe ud 1 est prise en compte par une mise à jour de filtre de Kalman invariant (variante \vcomp{} de la section~\ref{sec:noncommut}). Pour une perte robuste, la covariance de mesure est divisée par le poids $w_1$ trouvé lors de la dernière résolution~: une mesure jugée aberrante par la fenêtre entre donc très peu dans le coût d'arrivée.
+\item \textbf{Décalage.} Le premier intervalle est supprimé, et le résultat des étapes 1 et 2 devient le nouveau coût d'arrivée $(\bar x_0,P_0)$.
+\item \textbf{Raccord.} La première inconnue est recalculée pour que la trajectoire lissée ne change pas~: $w_{-1}\leftarrow P_0^{-1/2}(x_1^{\text{lissé}}\ominus\bar x_0)$.
+\end{enumerate}
+L'algorithme~\ref{alg:mhe} rassemble le traitement d'une époque.
+
+\begin{algorithm}[!htbp]
+\caption{Estimateur à horizon glissant~: traitement d'une époque de mesure}\label{alg:mhe}
+\KwIn{coût d'arrivée $(\bar x_0,P_0)$, fenêtre courante, solution précédente $\zeta$, nouvelle mesure $y$}
+Ajouter à la fenêtre le nouvel intervalle (mesures inertielles) et la mesure $y$~; compléter $\zeta$ par $w_n=0$\;
+\If{la fenêtre contient plus de $L$ intervalles}{
+  Faire glisser la fenêtre~: prédiction, correction, décalage, raccord (section~\ref{sec:glissement})\;
+}
+Tir~\eqref{eq:tir} depuis $\zeta$~; calcul des $F_j$ et $Q_j^{1/2}$\;
+\For{au plus 4 itérations}{
+  Sensibilités $D_j$ par~\eqref{eq:sens}~; résidus $r_j$, poids $w_j$, dérivées $J_j$\;
+  Résoudre~\eqref{eq:gn}~; nouveau tir~; amortir tant que le coût ne décroît pas\;
+  \lIf{la correction est négligeable}{arrêter}
+}
+\KwOut{état courant $x_n$, covariance $P_n$ (section~\ref{sec:mhe-incert}), poids $w_j$}
+\end{algorithm}
+
+\subsection{Mesures d'incertitude}\label{sec:mhe-incert}
+
+\paragraph{Covariance par la hessienne.} Près du minimum $\zeta^*$, le coût est à peu près quadratique~:
 \begin{equation}
-P_n=D_n\Bigl(I+\sum_jw_j\,J_j^\T J_j\Bigr)^{-1}D_n^\T .
+V(\zeta)\approx V^*+\tfrac12\,(\zeta-\zeta^*)^\T\,\mathcal H\,(\zeta-\zeta^*),\qquad \mathcal H=I+\sum_jw_j\,J_j^\T J_j .
 \end{equation}
+Puisque $e^{-V}$ joue le rôle d'une densité (section~\ref{sec:mortensen}), cela revient à dire que $\zeta$ suit une loi gaussienne de covariance $\mathcal H^{-1}$~: un coût très creusé donne une petite covariance, un coût plat une grande. L'erreur sur le dernier n\oe ud s'en déduit par la sensibilité $D_n$, d'où la covariance de l'état courant
+\begin{equation}\label{eq:laplace}
+P_n=D_n\,\mathcal H^{-1}D_n^\T .
+\end{equation}
+C'est l'approximation de Laplace. Pour un modèle linéaire et une perte quadratique, elle redonne exactement la covariance du filtre de Kalman.
 
-\paragraph{Sous-niveaux de la fonction valeur.} Hors du cas gaussien, l'ensemble $\{x:\ V(t,x)-V^*\le c\}$ remplace l'ellipsoïde de confiance. Pour une fonction scalaire de l'état, ici le cap $\psi_{\mathrm c}$, on calcule le profil
+\paragraph{Limite avec les pertes robustes.} La matrice $\mathcal H$ utilise les poids $w_j$ à la place de la dérivée seconde $\psi''$. Pour la perte de Huber, un point aberrant a $\psi''=0$ mais un poids $w_j>0$~: $\mathcal H$ compte donc une information que la vraie hessienne ne contient pas. Cela contribue à rendre la covariance~\eqref{eq:laplace} trop optimiste en présence de mesures aberrantes (section~\ref{sec:res-aberrant}).
+
+\paragraph{Sous-niveaux de la fonction valeur.} Quand le coût n'est pas quadratique, l'ellipsoïde de confiance est remplacé par l'ensemble des états dont le coût dépasse le minimum de moins d'un seuil, $\{x:\ V(t,x)-V^*\le c\}$. Pour une grandeur scalaire, ici le cap $\psi_{\mathrm c}$, on calcule le \emph{profil}
 \begin{equation}\label{eq:profil}
 V_{\mathrm{prof}}(\psi_{\mathrm c})=\min\bigl\{V(\zeta)\ :\ \text{cap}(x_n)=\psi_{\mathrm c}\bigr\},
 \end{equation}
-par pénalisation du cap du dernier n\oe ud et continuation de proche en proche. D'après la section~\ref{sec:cadre}, $e^{-(V_{\mathrm{prof}}-V^*)}$ est l'analogue $(\min,+)$ de la densité marginale a posteriori du cap.
+c'est-à-dire le coût de la meilleure trajectoire qui aboutit à ce cap. En pratique, on ajoute au coût une pénalité très raide sur le cap du dernier n\oe ud, et l'on parcourt les valeurs du cap de proche en proche à partir du minimum, chaque résolution partant de la précédente. La quantité $e^{-(V_{\mathrm{prof}}-V^*)}$ joue alors le rôle de la densité marginale du cap. Pour que ce profil ne soit pas affecté par l'approximation du coût d'arrivée, on le calcule avec l'estimateur à information complète~\eqref{eq:info-complete}.
 
-\subsection{Coût d'arrivée}
+\subsection{Coût de calcul}
 
-Quand la fenêtre glisse, le premier intervalle et ses mesures sont absorbés dans $(\bar x_0,P_0)$ par un pas d'EKF invariant (variante \vcomp{} de la section~\ref{sec:noncommut}), avec les poids $w_j$ trouvés par la dernière résolution. L'information antérieure à la fenêtre est donc résumée par une gaussienne.
+Un tir sur une fenêtre pleine représente $12\times50=600$ pas de propagation. Chaque époque demande un tir de linéarisation et un tir par itération, soit environ cinq tirs, contre 50 pas de propagation pour un filtre de Kalman. Sur le scénario~A, l'estimateur à horizon glissant prend 26~s, contre 1,5~s pour le filtre de Kalman invariant.
 
 \begin{retenir}
-L'horizon glissant coûte vingt fois plus cher que le filtre de Kalman pour le même résultat en vol établi. Son intérêt est ailleurs~: il accepte n'importe quelle pénalité de mesure, et le profil de son coût donne une incertitude non gaussienne (section~\ref{sec:res-alignement}).
+L'estimateur à horizon glissant est Mortensen rendu calculable par deux idées~: remplacer la fonction valeur par une optimisation sur les trajectoires, et résumer le passé lointain par une gaussienne. Il est exact dans sa fenêtre et gaussien au-delà. Il coûte vingt fois plus cher que le filtre de Kalman pour le même résultat en vol établi~; son intérêt est d'accepter n'importe quelle pénalité de mesure, et de donner par le profil de son coût une incertitude non gaussienne (section~\ref{sec:res-alignement}).
 \end{retenir}
 
 %======================================================================
 \section{Observateur de Kazantzis--Kravaris--Luenberger}\label{sec:kkl}
-%======================================================================
 
 \begin{idee}
 Cet observateur ne suit aucune hypothèse. Il fabrique des \emph{moyennes glissantes} des mesures, à plusieurs vitesses d'oubli~: c'est le vecteur $z$. Par ailleurs, on sait calculer pour n'importe quel état candidat les moyennes qu'il aurait produites~: c'est l'application $T$. Estimer revient alors à trouver l'état dont les moyennes théoriques collent aux moyennes observées. Comme les moyennes sont des combinaisons linéaires des mesures, on connaît exactement leur bruit, ce qui donne une mesure d'incertitude sans approximation.
 \end{idee}
 
-Un observateur KKL~\cite{kk,andrieupraly} cherche une application injective $T$ qui envoie le système sur un filtre linéaire stable des mesures, puis inverse $T$. Deux questions se posent pour la navigation~: $T$ est-elle calculable, et quelle mesure d'incertitude en tire-t-on~? Cette section montre que $T$ est explicite quand les biais sont nuls, qu'elle reste simple quand ils ne le sont pas, et que l'incertitude se déduit d'une vraisemblance en forme close.
+Un observateur KKL~\cite{kk,andrieupraly} cherche une application injective $T$ qui envoie le système sur un filtre linéaire stable des mesures, puis inverse $T$. Ces observateurs sont habituellement étudiés dans un cadre déterministe~: on démontre la convergence de l'estimée, et le bruit de mesure est traité comme une perturbation dont on borne l'effet, ou que l'on atténue par le choix des valeurs propres du filtre~\cite{buissonfenet}. Cette section adopte un point de vue différent. Elle montre que, dans les coordonnées de l'observateur, le bruit de mesure se propage \emph{exactement}, ce qui donne une vraisemblance en forme close, une région de confiance exacte et un test de cohérence. À notre connaissance, cette lecture statistique de l'observateur KKL n'apparaît pas dans la littérature. Les sections~\ref{sec:kkl-principe} à~\ref{sec:kkl-compression} sont générales~; les suivantes les appliquent à la navigation.
 
-\subsection{Principe à temps discret}
+\subsection{Principe et notations}\label{sec:kkl-principe}
 
-Aux époques de mesure, on fait tourner le filtre linéaire
+On se place aux époques de mesure $k=1,2,\dots$ Entre deux époques, l'état évolue par une application connue et inversible, déterminée par les mesures inertielles~; à chaque époque, on reçoit une mesure bruitée~:
+\begin{equation}\label{eq:kkl-sys}
+x_{k+1}=\mathcal F_k(x_k),\qquad y_k=h_k(x_k)+n_k,\qquad n_k\sim\cN(0,R_k)\ \text{indépendants.}
+\end{equation}
+Le bruit de processus est négligé dans un premier temps~; il est discuté en section~\ref{sec:kkl-limites}. L'observateur fait tourner le filtre linéaire
 \begin{equation}\label{eq:kkl-filtre}
-z_{k+1}=A\,z_k+B\,y_{k+1},\qquad z_0=0,
+z_k=A\,z_{k-1}+B_k\,y_k,\qquad z_0=0,
 \end{equation}
-et l'on définit, avec $\Phi_{j\leftarrow k}$ le flot rétrograde de l'époque $k$ à l'époque $j$,
+où $A$ est une matrice stable et $B_k$ une matrice d'entrée, qui peut dépendre de $k$ pour tenir compte des capteurs disponibles. On note $\mathcal F_{j\leftarrow k}=(\mathcal F_{k-1}\circ\dots\circ\mathcal F_j)^{-1}$ le flot rétrograde, qui ramène l'état de l'époque $k$ à l'époque $j\le k$, et l'on définit
 \begin{equation}\label{eq:kkl-T}
-T_k(x)=\sum_{j=1}^{k}A^{k-j}B\,h\bigl(\Phi_{j\leftarrow k}(x)\bigr),
-\qquad\text{de sorte que}\qquad
-z_k=T_k(x_k)+\tilde z_k,\quad \tilde z_k=\sum_{j=1}^{k}A^{k-j}B\,n_j .
+T_k(x)=\sum_{j=1}^{k}A^{k-j}B_j\,h_j\bigl(\mathcal F_{j\leftarrow k}(x)\bigr),\qquad T_0=0 .
 \end{equation}
-Deux différences avec le cadre habituel. Le système est piloté par les mesures inertielles, donc $T_k$ dépend du temps (cadre non autonome~\cite{bernard}, version discrète~\cite{brivadis}) et ne peut pas être appris hors ligne. En partant de $z_0=0$ avec une somme finie, l'identité~\eqref{eq:kkl-T} est exacte dès la première mesure~: il n'y a pas de transitoire à attendre.
+Autrement dit, $T_k(x)$ est la valeur qu'aurait le filtre à l'époque $k$ si l'état valait $x$ à cet instant et si les mesures étaient parfaites.
 
-On prend $A=\mathrm{diag}(\lambda_1,\dots,\lambda_q)\otimes I_3$ pour chaque type de mesure (GPS, vitesse nulle), avec $\lambda_i=e^{-\Delta/\tau_i}$, $\Delta=5$~s et des constantes de temps $\tau_i$ entre 5 et 180~s. Le vecteur $z\in\RR^{6q}$ est donc un jeu de moyennes exponentielles des sorties.
+\paragraph{Lien avec le cadre habituel.} Pour un système autonome ($\mathcal F_k=\mathcal F$, $h_k=h$, $B_k=B$), la somme~\eqref{eq:kkl-T} tend quand $k\to\infty$ vers $T(x)=\sum_{i\ge0}A^iB\,h(\mathcal F^{-i}(x))$, qui est l'application stationnaire des observateurs KKL à temps discret~\cite{brivadis}. Ici le système est piloté par les mesures inertielles, donc $T_k$ dépend du temps, comme dans le cadre non autonome de~\cite{bernard}, et ne peut pas être calculée hors ligne.
 
-\subsection{Application $T$ explicite, cas sans biais}
+\paragraph{Pas de transitoire.} Dans le cadre habituel, le filtre part d'une valeur $z_0$ quelconque, et l'écart $z_k-T(x_k)$ contient un terme $A^k(z_0-T(x_0))$ qui ne s'éteint qu'asymptotiquement. En partant de $z_0=0$ avec $T_0=0$, ce terme est nul~: la relation entre $z_k$ et $T_k(x_k)$ est exacte dès la première mesure.
 
-Sans biais, et avec la gravité linéarisée autour d'une trajectoire de référence (ici celle d'un EKF, l'erreur commise étant négligeable), le modèle est \emph{affine} dans les coordonnées plongées
+\subsection{Propagation exacte du bruit de mesure}\label{sec:kkl-bruit}
+
+\begin{proposition}\label{prop:bruit}
+Pour le système~\eqref{eq:kkl-sys} et le filtre~\eqref{eq:kkl-filtre}, on a pour tout $k\ge0$
+\begin{equation}\label{eq:kkl-identite}
+z_k=T_k(x_k)+\tilde z_k,\qquad \tilde z_k\sim\cN(0,\Sigma_k),
+\end{equation}
+où $\tilde z_k$ est indépendant de l'état, et où la covariance se calcule par la récurrence
+\begin{equation}\label{eq:kkl-sigma}
+\Sigma_k=A\,\Sigma_{k-1}A^\T+B_kR_kB_k^\T,\qquad \Sigma_0=0 .
+\end{equation}
+\end{proposition}
+
+\begin{proof}
+La définition~\eqref{eq:kkl-T} donne $T_k(\mathcal F_{k-1}(x))=A\,T_{k-1}(x)+B_k\,h_k(\mathcal F_{k-1}(x))$. En posant $\tilde z_k=z_k-T_k(x_k)$ et en utilisant $x_k=\mathcal F_{k-1}(x_{k-1})$, on obtient
+\[
+\tilde z_k=A\,z_{k-1}+B_k\bigl(h_k(x_k)+n_k\bigr)-A\,T_{k-1}(x_{k-1})-B_k\,h_k(x_k)=A\,\tilde z_{k-1}+B_k\,n_k ,
+\]
+avec $\tilde z_0=0$. Donc $\tilde z_k=\sum_{j=1}^kA^{k-j}B_jn_j$ est une combinaison linéaire de bruits gaussiens indépendants, centrée, de covariance~\eqref{eq:kkl-sigma}, et elle ne dépend pas de l'état.
+\end{proof}
+
+Trois points méritent d'être soulignés.
+\begin{itemize}
+\item \emph{Rien n'est linéarisé.} Le système peut être aussi non linéaire que l'on veut~: la non-linéarité est entièrement contenue dans $T_k$, et l'erreur $\tilde z_k$ obéit à une récurrence linéaire.
+\item \emph{L'injectivité de $T_k$ n'est pas utilisée.} La proposition vaut même si l'état n'est pas observable. L'injectivité n'interviendra que pour savoir si la relation~\eqref{eq:kkl-identite} détermine l'état.
+\item \emph{La covariance $\Sigma_k$ ne dépend ni de l'état ni des mesures.} Elle se calcule à l'avance à partir de $A$, des $B_k$ et des covariances de mesure.
+\end{itemize}
+
+\subsection{Trois mesures d'incertitude}\label{sec:kkl-incert}
+
+On note $|v|^2_{\Sigma^\dagger}=v^\T\Sigma^\dagger v$, où $\Sigma^\dagger$ est la pseudo-inverse, et $r_k$ le rang de $\Sigma_k$. Après quelques mesures $\Sigma_k$ est inversible, et la pseudo-inverse est l'inverse.
+
+\paragraph{Une vraisemblance, donc une loi de l'état.} D'après la proposition~\ref{prop:bruit}, sachant que l'état vaut $x$, le vecteur $z_k$ est gaussien de moyenne $T_k(x)$~:
+\begin{equation}\label{eq:kkl-vrais}
+p(z_k\mid x_k=x)=\cN\bigl(z_k;\ T_k(x),\ \Sigma_k\bigr).
+\end{equation}
+C'est une vraie vraisemblance, exacte. Avec un a priori $\pi_k$ sur l'état à l'époque $k$, la formule de Bayes donne la loi de l'état sachant $z_k$~:
+\begin{equation}\label{eq:kkl-post}
+p(x\mid z_k)\ \propto\ \pi_k(x)\,\exp\Bigl(-\tfrac12\,\bigl|z_k-T_k(x)\bigr|^2_{\Sigma_k^\dagger}\Bigr).
+\end{equation}
+Cette loi n'est pas gaussienne, puisque $T_k$ n'est pas linéaire.
+
+\paragraph{Une région de confiance exacte, sans a priori.}
+
+\begin{proposition}\label{prop:region}
+La quantité $|z_k-T_k(x_k)|^2_{\Sigma_k^\dagger}$ suit une loi du $\chi^2$ à $r_k$ degrés de liberté. Par conséquent, si $c_\alpha$ désigne le quantile d'ordre $\alpha$ de cette loi, l'ensemble
+\begin{equation}\label{eq:kkl-region}
+\mathcal C_k^\alpha=\Bigl\{x\ :\ \bigl|z_k-T_k(x)\bigr|^2_{\Sigma_k^\dagger}\le c_\alpha\Bigr\}
+\end{equation}
+contient l'état vrai $x_k$ avec une probabilité exactement égale à $\alpha$.
+\end{proposition}
+
+\begin{proof}
+D'après~\eqref{eq:kkl-identite}, $z_k-T_k(x_k)=\tilde z_k\sim\cN(0,\Sigma_k)$, et la forme quadratique d'un vecteur gaussien centré par la pseudo-inverse de sa covariance suit une loi du $\chi^2$ dont le nombre de degrés de liberté est le rang de cette covariance.
+\end{proof}
+
+Cette région ne demande ni a priori, ni linéarisation, ni hypothèse d'observabilité. Si $T_k$ distingue mal certains états, par exemple le cap au sol, la région est simplement grande dans les directions correspondantes~: l'incertitude annoncée reste honnête.
+
+\paragraph{Une covariance locale, et le lien avec l'injectivité.} Soit $J_k(x)$ la jacobienne de $T_k$ en $x$, dans une carte locale. L'information de Fisher apportée par $z_k$ sur l'état est
+\begin{equation}\label{eq:kkl-fisher}
+\mathcal I_k(x)=J_k(x)^\T\,\Sigma_k^\dagger\,J_k(x).
+\end{equation}
+L'estimateur $\hat x_k=\arg\min_x|z_k-T_k(x)|^2_{\Sigma_k^\dagger}$, qui est l'inversion de $T_k$ pondérée par le bruit, a pour covariance $\mathcal I_k(\hat x_k)^{-1}$ au premier ordre. Cette matrice n'est inversible que si $J_k$ est de rang plein, c'est-à-dire si $T_k$ est localement injective. L'hypothèse centrale de la théorie KKL apparaît ainsi sous une forme quantitative~: la plus petite valeur propre de $\mathcal I_k$ mesure, en unités de bruit, à quel point $T_k$ est inversible, et l'incertitude diverge exactement quand l'injectivité est perdue.
+
+\paragraph{Un test de cohérence du modèle.} Si le modèle est exact et si l'état a $d$ composantes, la valeur minimale $\min_x|z_k-T_k(x)|^2_{\Sigma_k^\dagger}$ suit approximativement une loi du $\chi^2$ à $r_k-d$ degrés de liberté. Une valeur très supérieure signale un modèle erroné, sans calcul supplémentaire.
+
+\subsection{Ce que la compression fait perdre}\label{sec:kkl-compression}
+
+Le vecteur $z_k$ est une combinaison linéaire des mesures passées~: il en contient moins d'information que les mesures elles-mêmes. On peut dire combien. Soit $Y_k=(y_1,\dots,y_k)$ l'empilement des mesures, $\mathcal H_k(x)$ l'empilement des $h_j(\mathcal F_{j\leftarrow k}(x))$, $\mathcal R$ la covariance par blocs des bruits, et $L_k=[\,A^{k-1}B_1\ \cdots\ AB_{k-1}\ \ B_k\,]$. Alors $z_k=L_kY_k$, $T_k=L_k\mathcal H_k$ et $\Sigma_k=L_k\mathcal RL_k^\T$.
+
+\begin{proposition}\label{prop:info}
+Notons $J_{\mathcal H}$ la jacobienne de $\mathcal H_k$. L'information de Fisher de $z_k$ et celle de l'ensemble des mesures vérifient
+\begin{equation}
+\mathcal I_k=J_{\mathcal H}^\T L_k^\T\bigl(L_k\mathcal RL_k^\T\bigr)^\dagger L_kJ_{\mathcal H}\ \preceq\ J_{\mathcal H}^\T\mathcal R^{-1}J_{\mathcal H}.
+\end{equation}
+Il y a égalité si et seulement si l'image de $\mathcal R^{-1/2}J_{\mathcal H}$ est contenue dans celle de $\mathcal R^{1/2}L_k^\T$. C'est le cas en particulier dès que $L_k$ est injective, c'est-à-dire quand $z_k$ a au moins autant de composantes indépendantes qu'il y a de mesures scalaires.
+\end{proposition}
+
+\begin{proof}
+La matrice $\Pi=\mathcal R^{1/2}L_k^\T(L_k\mathcal RL_k^\T)^\dagger L_k\mathcal R^{1/2}$ est le projecteur orthogonal sur l'image de $\mathcal R^{1/2}L_k^\T$. On a $\mathcal I_k=(\mathcal R^{-1/2}J_{\mathcal H})^\T\,\Pi\,(\mathcal R^{-1/2}J_{\mathcal H})$, et $\Pi\preceq I$ avec égalité sur son image.
+\end{proof}
+
+Le choix de $A$ fixe donc ce que l'on retient du passé. Avec $A=\mathrm{diag}(\lambda_1,\dots,\lambda_q)$ sur chaque voie de mesure, les lignes de $L_k$ sont des suites géométriques $(\lambda_i^{k-j})_j$~: $z_k$ est un jeu de $q$ moyennes exponentielles des mesures, à $q$ vitesses d'oubli. L'information perdue est la part des mesures qui ne s'exprime pas dans ces $q$ moyennes. Elle diminue quand $q$ augmente, et s'annule quand $q$ atteint le nombre de mesures reçues. La section~\ref{sec:res-alignement} montre qu'en pratique $q=4$ suffit pour ce système.
+
+Cette lecture donne aussi une interprétation de l'observateur~: inverser $T_k$ au sens de~\eqref{eq:kkl-fisher} revient à résoudre un problème de moindres carrés non linéaires, comme l'estimateur à information complète de la section~\ref{sec:mhe}, mais sur des données compressées par un filtre linéaire. Le coût d'une évaluation ne dépend alors plus de la durée écoulée.
+
+\subsection{Application $T$ explicite pour la navigation sans biais}\label{sec:kkl-affine}
+
+Reste à calculer $T_k$. On considère d'abord le système sans biais.
+
+\paragraph{Un modèle affine.} Dans les équations~\eqref{eq:modele}, les mesures inertielles sont connues. La matrice $R$ y intervient linéairement, ainsi que $v$ et $p$~; la seule non-linéarité est la gravité $g_e(p)$. On la linéarise autour d'une position de référence $p_{\text{réf}}$ (ici le dernier point GPS), ce qui est très précis~: à un kilomètre de la référence, l'erreur est de l'ordre de $10^{-6}\ \mathrm{m/s^2}$. Le modèle devient alors \emph{affine} dans les coordonnées plongées
 \begin{equation}
 \mathcal X=(\mathrm{vec}\,R,\ v,\ p)\in\RR^{15},\qquad \mathcal X^+=\Phi_k\,\mathcal X+c_k ,
 \end{equation}
-où $\Phi_k$ et $c_k$ sont connus par les mesures inertielles. L'application~\eqref{eq:kkl-T} est alors affine, $T_k(x)=M_k\,\mathcal X(x)+m_k$, et se calcule en ligne sans intégration rétrograde~:
+où la matrice $\Phi_k$ et le vecteur $c_k$ se calculent à chaque pas à partir des mesures inertielles. On traite $R$ comme une matrice quelconque, sans imposer qu'elle soit une rotation~: la contrainte ne sera rétablie qu'au moment d'inverser $T_k$. Les mesures sont linéaires, $y=H\mathcal X+n$.
+
+\paragraph{Une récurrence en ligne.} Pour un modèle affine, $T_k$ est affine~: $T_k(x)=M_k\,\mathcal X(x)+m_k$. La matrice $M_k$ et le vecteur $m_k$ suivent deux règles, qui découlent de la relation $T_k(\mathcal F_{k-1}(x))=A\,T_{k-1}(x)+B_k\,h_k(\mathcal F_{k-1}(x))$ de la démonstration précédente~:
 \begin{equation}\label{eq:kkl-rec}
 \begin{aligned}
 &\text{à chaque pas inertiel~:} & M&\leftarrow M\,\Phi_k^{-1}, & m&\leftarrow m-M\,c_k,\\
-&\text{à chaque mesure } y=H\mathcal X+n\text{~:} & M&\leftarrow A\,M+B\,H, & m&\leftarrow A\,m .
+&\text{à chaque mesure~:} & M&\leftarrow A\,M+B\,H, & m&\leftarrow A\,m .
 \end{aligned}
 \end{equation}
-En l'absence de mesure, $T$ est simplement transportée par le flot et $z$ n'est pas modifié~: une coupure GPS ne fait en principe rien perdre. Ce cas n'est pas évalué dans ce rapport.
+La première règle transporte l'application par le flot~; la seconde ajoute la nouvelle mesure. Il n'y a aucune intégration rétrograde à effectuer~: le flot rétrograde de~\eqref{eq:kkl-T} est absorbé, pas après pas, par la multiplication par $\Phi_k^{-1}$. Le coût est celui de produits de matrices de taille 15.
 
-\subsection{Mesure d'incertitude}
+\paragraph{Absence de mesure.} Si aucune mesure n'arrive à une époque, on a $B_k=0$~: $T$ est transportée par le flot, puis $z$, $M$ et $m$ sont multipliés par $A$, et $\Sigma$ devient $A\Sigma A^\T$. La relation~\eqref{eq:kkl-identite} reste exacte. Comme $A$ est inversible, la quantité $|z_k-T_k(x)|^2_{\Sigma_k^\dagger}$ est inchangée~: aucune information n'est perdue pendant une coupure, contrairement à ce que suggère l'image d'un filtre qui «~oublie~». Ce cas n'est pas évalué numériquement dans ce rapport.
 
-Le bruit de mesure se propage exactement dans le filtre~\eqref{eq:kkl-filtre}~:
-\begin{equation}
-\tilde z_k\sim\cN(0,\Sigma_k),\qquad \Sigma\leftarrow A\,\Sigma\,A^\T+\sigma^2BB^\T .
-\end{equation}
-Toute la non-linéarité est rejetée dans l'inversion statique de $T_k$, et l'on dispose d'une vraisemblance en forme close,
-\begin{equation}\label{eq:kkl-vrais}
-p(z_k\mid x)=\cN\bigl(z_k;\ M_k\,\mathcal X(x)+m_k,\ \Sigma_k\bigr).
-\end{equation}
-Comme $(v,p)$ entrent linéairement, on les marginalise avec un a priori plat. Après blanchiment, il reste
+\paragraph{Choix du filtre.} On prend $A=\mathrm{diag}(\lambda_1,\dots,\lambda_q)\otimes I_3$ pour chaque type de mesure (GPS, vitesse nulle), avec $\lambda_i=e^{-\Delta/\tau_i}$, $\Delta=5$~s et des constantes de temps $\tau_i$ entre 5 et 180~s. Le vecteur $z$ a donc $6q$ composantes.
+
+\subsection{Calcul de la loi de l'attitude}\label{sec:kkl-calcul}
+
+Dans le cas affine, la loi~\eqref{eq:kkl-post} se calcule presque entièrement en forme close.
+
+\paragraph{Blanchiment.} On diagonalise $\Sigma_k=USU^\T$, on ne garde que les $r_k$ valeurs propres non négligeables, et l'on pose $W=S^{-1/2}U^\T$. Alors $W(z_k-T_k(x_k))$ est un vecteur gaussien standard de dimension $r_k$.
+
+\paragraph{Marginalisation de la vitesse et de la position.} On découpe $M_k=[\,M_R\ \ M_{vp}\,]$ selon $\mathcal X=(\mathrm{vec}\,R,(v,p))$. La vitesse et la position entrent linéairement, et on leur donne un a priori plat. On les élimine en projetant sur l'orthogonal de l'image de $WM_{vp}$~: si $\Pi_\perp$ est ce projecteur,
 \begin{equation}\label{eq:kkl-SO3}
-\log L(R)=-\tfrac12\,\bigl|d-G\,\mathrm{vec}(R)\bigr|^2 ,
+\log p(z_k\mid R)=-\tfrac12\,\bigl|d-G\,\mathrm{vec}(R)\bigr|^2+\text{constante},\qquad G=\Pi_\perp WM_R,\quad d=\Pi_\perp W(z_k-m_k).
 \end{equation}
-c'est-à-dire une famille exponentielle quadratique sur $\SO$, non gaussienne. Trois mesures d'incertitude en découlent.
+Sachant l'attitude, la vitesse et la position sont gaussiennes, de moyenne et de covariance
+\begin{equation}
+\begin{aligned}
+\mathbb E\bigl[(v,p)\mid z_k,R\bigr]&=(N^\T N)^{-1}N^\T\bigl(W(z_k-m_k)-WM_R\,\mathrm{vec}(R)\bigr),\\
+\mathrm{Cov}\bigl[(v,p)\mid z_k,R\bigr]&=(N^\T N)^{-1},\qquad N=WM_{vp}.
+\end{aligned}
+\end{equation}
+
+\paragraph{Une famille exponentielle sur le groupe des rotations.} La relation~\eqref{eq:kkl-SO3} montre que la loi de l'attitude sachant $z_k$ est l'exponentielle d'une fonction quadratique des coefficients de $R$~:
+\begin{equation}
+p(R\mid z_k)\ \propto\ \pi(R)\,\exp\Bigl(-\tfrac12\,\mathrm{vec}(R)^\T G^\T G\,\mathrm{vec}(R)+d^\T G\,\mathrm{vec}(R)\Bigr).
+\end{equation}
+Elle est entièrement décrite par la matrice $G^\T G$, de taille $9\times9$, et le vecteur $G^\T d$. Ce n'est pas une gaussienne~: restreinte au groupe $\SO$, une telle loi peut être très étalée, dissymétrique, voire avoir plusieurs maxima.
+
+\paragraph{Exploitation.} L'attitude n'a que trois degrés de liberté. Pour obtenir la loi du cap, on échantillonne $R$ par échantillonnage d'importance adaptatif~: on tire des attitudes selon une gaussienne dans la carte, on les pondère par~\eqref{eq:kkl-SO3} et par l'a priori, on ajuste la gaussienne sur les tirages pondérés, et l'on recommence. Une dizaine de passes de $10^5$ tirages suffisent, chaque tirage ne coûtant qu'un produit par $G$. Cet échantillonnage n'est nécessaire que si l'on veut la loi~; l'estimée et la covariance locale~\eqref{eq:kkl-fisher} s'obtiennent sans lui.
+
+\subsection{Prise en compte des biais}\label{sec:kkl-biais}
+
+Les biais des capteurs ne peuvent pas être ignorés~: un biais gyrométrique de $10^\circ$/h déplace la position prédite d'une trentaine de mètres en 70~s, et de plus de cent mètres en deux minutes. Cette section explique pourquoi ils compliquent le calcul de $T_k$, quelle structure subsiste, et comment on en tire la loi conjointe de l'attitude et des biais.
+
+\paragraph{Pourquoi les biais posent un problème.} Dans les équations~\eqref{eq:modele}, les biais apparaissent dans les termes $R\,(\omega-b_\omega)^\times$ et $R\,(a-b_a)$. Ce sont des \emph{produits} de deux inconnues, l'attitude et un biais. Si l'on ajoutait simplement les biais aux coordonnées plongées $\mathcal X$, le modèle ne serait plus affine, et l'application $T_k$ ne se calculerait plus par la récurrence~\eqref{eq:kkl-rec}.
+
+\paragraph{L'idée~: les biais comme paramètres.} Les biais sont constants. On peut donc les voir, non comme des états qui évoluent, mais comme des paramètres inconnus du modèle. Or, si l'on \emph{fixe} les biais à une valeur $b=(b_\omega,b_a)$, il suffit de retrancher $b$ des mesures inertielles pour retrouver exactement le modèle affine de la section~\ref{sec:kkl-affine}. Il existe donc, pour chaque valeur de $b$, une application affine
+\begin{equation}
+T_k(x\,;b)=M_k(b)\,\mathcal X(x)+m_k(b),
+\end{equation}
+calculable par la récurrence~\eqref{eq:kkl-rec}. Le filtre~\eqref{eq:kkl-filtre}, lui, ne change pas~: il ne fait que moyenner les mesures et ignore tout de l'état. La proposition~\ref{prop:bruit} s'applique à l'état augmenté $(R,v,p,b)$, et la vraisemblance~\eqref{eq:kkl-vrais} devient $p(z_k\mid x,b)=\cN(z_k;\,T_k(x\,;b),\,\Sigma_k)$. Toute la question est de savoir comment $M_k(b)$ et $m_k(b)$ dépendent de $b$.
+
+\paragraph{Quels blocs dépendent des biais.} Sur un pas inertiel, la matrice du modèle affine a une structure triangulaire par blocs, selon le découpage $\mathcal X=(\mathrm{vec}\,R,\,(v,p))$~:
+\begin{equation}\label{eq:kkl-blocs}
+\Phi=\begin{bmatrix}\Phi_{RR}(b_\omega) & 0\\[2pt] \Phi_{vR}(b_\omega,b_a) & \Phi_{vp}\end{bmatrix},\qquad
+c=\begin{bmatrix}0\\ c_{vp}\end{bmatrix}.
+\end{equation}
+Cette structure se lit sur les équations. L'attitude évolue seule, sous l'effet du gyromètre, d'où le bloc $\Phi_{RR}(b_\omega)$ et le zéro à sa droite. La vitesse dépend de l'attitude par la force spécifique $R\,(a-b_a)$, d'où le bloc $\Phi_{vR}$. Enfin la vitesse et la position évoluent entre elles par la rotation de la Terre et la gravité, qui ne font intervenir aucun biais~: $\Phi_{vp}$ et $c_{vp}$ n'en dépendent pas. L'inverse de $\Phi$ a la même forme triangulaire, et en découpant de même $M=[\,M_R\ \ M_{vp}\,]$ la règle de transport $M\leftarrow M\Phi^{-1}$, $m\leftarrow m-Mc$ s'écrit
+\begin{equation}
+M_{vp}\leftarrow M_{vp}\,\Phi_{vp}^{-1},\qquad
+M_R\leftarrow\bigl(M_R-M_{vp}\,\Phi_{vp}^{-1}\Phi_{vR}\bigr)\Phi_{RR}^{-1},\qquad
+m\leftarrow m-M_{vp}\,c_{vp}.
+\end{equation}
+Comme les mesures ne portent que sur la vitesse et la position, la règle de mesure n'ajoute rien au bloc $M_R$. On en déduit deux propriétés.
 \begin{itemize}
-\item La loi de l'attitude sachant $z$, obtenue en multipliant~\eqref{eq:kkl-SO3} par l'a priori et en échantillonnant un espace de dimension trois.
-\item Une covariance locale $\bigl(J_T^\T\Sigma_k^{-1}J_T\bigr)^{-1}$, qui diverge quand $T_k$ perd son injectivité, par exemple pour le cap au sol.
-\item Un test de cohérence~: $|z_k-T_k(\hat x)|^2_{\Sigma_k^{-1}}$ suit une loi du $\chi^2$ si le modèle est le bon.
+\item \emph{Le bloc $M_{vp}$ et le vecteur $m$ ne dépendent pas des biais.} Seul le bloc d'attitude $M_R$ en dépend. Cette propriété est vérifiée numériquement à la précision de la machine.
+\item \emph{La dépendance en $b_a$ est exactement linéaire.} En effet $\Phi_{vR}$ est linéaire en $b_a$, et la récurrence sur $M_R$ est linéaire en $\Phi_{vR}$. La dépendance en $b_\omega$, elle, ne l'est pas, car $b_\omega$ entre dans des exponentielles de matrices.
 \end{itemize}
-Cette incertitude est conditionnelle à $z$, qui est une compression linéaire des sorties passées~: inverser $T_k$ revient à des moindres carrés sur des moments exponentiels des données. La compression est sans perte dès que $z$ a autant de composantes indépendantes que de mesures. Le bruit de processus, très faible ici, est négligé dans $\Sigma_k$.
 
-\subsection{Prise en compte des biais}
-
-Le filtre~\eqref{eq:kkl-filtre} est inchangé~: il ne connaît pas la dimension de l'état. À biais $b=(b_\omega,b_a)$ fixés, le modèle reste affine en $\mathcal X$, et seul le bloc d'attitude de $T$ dépend des biais (vérifié numériquement)~:
+\paragraph{Développement au premier ordre.} On développe donc le bloc d'attitude autour de biais nuls~:
 \begin{equation}\label{eq:kkl-bilin}
-T_k(x)=M_{vp}\,(v,p)+M_R(b)\,\mathrm{vec}(R)+m,\qquad
+T_k(x\,;b)=M_{vp}\,(v,p)+M_R(b)\,\mathrm{vec}(R)+m,\qquad
 M_R(b)\approx M_R(0)+\sum_{i=1}^{6}b_i\,\frac{\partial M_R}{\partial b_i}.
 \end{equation}
-Les six dérivées s'obtiennent par différences finies, avec douze récurrences~\eqref{eq:kkl-rec} supplémentaires menées en parallèle. $T$ est donc bilinéaire en $(\mathrm{vec}\,R,b)$. Le développement au premier ordre en $b$ est valable tant que la dérive d'attitude due au biais gyrométrique reste petite, soit quelques minutes ici~; au-delà il faut le recentrer sur le biais estimé. Deux façons d'utiliser~\eqref{eq:kkl-bilin} sont comparées.
+L'application $T_k$ est alors \emph{bilinéaire}~: linéaire en $(v,p,b)$ quand l'attitude est fixée, et linéaire en $\mathrm{vec}(R)$ quand les biais sont fixés. À biais gyrométrique fixé, le développement est exact en $b_a$. Les termes négligés sont ceux du second ordre en $b_\omega$ et les termes croisés entre $b_\omega$ et $b_a$. L'erreur est donc du second ordre en la dérive d'attitude $|b_\omega|\,t$~: pour $10^\circ$/h, cette dérive vaut $0{,}2^\circ$ à 70~s et $0{,}33^\circ$ à 120~s, et l'erreur commise sur la position prédite est de l'ordre de 0,1~m puis de 1~m, à comparer aux 10~m du bruit GPS. Le développement est donc valable pendant deux minutes environ. Au-delà, il faut le recentrer sur le biais estimé, ce qui demande de reprendre les récurrences depuis le début avec les mesures inertielles mémorisées.
 
-\paragraph{Biais dans l'état.} Avec $d_R=d-G_0\,\mathrm{vec}(R)$ et $J_R=[\,G_1\mathrm{vec}(R)\ \cdots\ G_6\mathrm{vec}(R)\,]$,
-\begin{equation}
-\log p(z\mid R,b)=-\tfrac12\,\bigl|d_R-J_R\,b\bigr|^2 .
-\end{equation}
-Sachant $R$, les biais sont gaussiens~: pour l'a priori $b\sim\cN(0,P_b)$,
-\begin{equation}
-\Lambda_R=P_b^{-1}+J_R^\T J_R,\qquad \mathbb E[b\mid z,R]=\Lambda_R^{-1}J_R^\T d_R,\qquad \mathrm{Cov}[b\mid z,R]=\Lambda_R^{-1}.
-\end{equation}
-Ils se marginalisent en forme close et seule l'attitude reste à échantillonner.
+\paragraph{Calcul des dérivées.} Les six matrices $\partial M_R/\partial b_i$ sont obtenues par différences finies centrées. On mène en parallèle treize récurrences~\eqref{eq:kkl-rec}~: une avec les mesures inertielles brutes, et douze avec ces mesures décalées de $\pm\,\delta$ sur chacune des six composantes de biais ($\delta\approx4^\circ$/h pour le gyromètre, 1~mg pour l'accéléromètre). Chaque récurrence ne manipule que des matrices de taille 15~; le surcoût est donc modeste. Une récurrence de sensibilité analytique donnerait le même résultat.
 
-\paragraph{Cascade.} L'attitude est estimée par le KKL affine à biais figés $\hat b$, puis $\hat b=\mathbb E[b\mid z,\hat R]$, et l'on itère jusqu'au point fixe. C'est la version idéalisée d'un étage lent d'estimation des biais~: séparation d'échelles parfaite, pas d'incohérence de mémoire. Chaque étage annonce une incertitude conditionnelle à l'estimée de l'autre.
+\paragraph{Sachant l'attitude, les biais sont gaussiens.} On blanchit et l'on élimine $(v,p)$ comme en section~\ref{sec:kkl-calcul}, ce qui est licite puisque $M_{vp}$ ne dépend pas des biais. Avec $G_0=\Pi_\perp WM_R(0)$ et $G_i=\Pi_\perp W\,\partial M_R/\partial b_i$, on pose
+\begin{equation}
+d_R=d-G_0\,\mathrm{vec}(R),\qquad J_R=\bigl[\,G_1\mathrm{vec}(R)\ \ \cdots\ \ G_6\mathrm{vec}(R)\,\bigr].
+\end{equation}
+Le vecteur $d_R$ est ce qui reste inexpliqué quand on suppose l'attitude $R$ et des biais nuls. La colonne $i$ de $J_R$ est l'effet sur $z$ d'un biais unité sur la composante $i$, pour cette attitude. La vraisemblance s'écrit alors
+\begin{equation}
+\log p(z_k\mid R,b)=-\tfrac12\,\bigl|d_R-J_R\,b\bigr|^2+\text{constante}.
+\end{equation}
+À attitude fixée, estimer les biais est donc un problème de moindres carrés \emph{linéaires}. Ce problème est mal posé au début du vol, car le biais gyrométrique n'est presque pas observable sur une ou deux minutes. On lui adjoint l'a priori $b\sim\cN(0,P_b)$, où $P_b$ traduit la spécification de la centrale ($10^\circ$/h et 1~mg par axe). Les biais sachant l'attitude sont alors gaussiens~:
+\begin{equation}\label{eq:kkl-biais-cond}
+\Lambda_R=P_b^{-1}+J_R^\T J_R,\qquad \mathbb E[b\mid z_k,R]=\Lambda_R^{-1}J_R^\T d_R,\qquad \mathrm{Cov}[b\mid z_k,R]=\Lambda_R^{-1}.
+\end{equation}
+La matrice $\Lambda_R$ additionne l'information de l'a priori et celle des mesures. Tant que les mesures informent peu, la covariance reste proche de $P_b$~; elle se resserre à mesure que $J_R^\T J_R$ grandit.
+
+\paragraph{La loi de l'attitude, biais intégrés.} Puisque les biais sont gaussiens à attitude fixée, on peut les intégrer en forme close. La vraisemblance de l'attitude seule est
+\begin{equation}\label{eq:kkl-marg}
+\log p(z_k\mid R)=-\tfrac12\Bigl(|d_R|^2-d_R^\T J_R\,\Lambda_R^{-1}J_R^\T d_R\Bigr)-\tfrac12\log\det\Lambda_R+\text{constante}.
+\end{equation}
+Le premier terme est le résidu qui subsiste une fois les biais ajustés au mieux pour cette attitude~: une attitude n'est pénalisée que pour ce que les biais ne peuvent pas expliquer. Le second terme tient compte du volume des biais compatibles avec les mesures. Comme sans biais, il ne reste que l'attitude à échantillonner, en dimension trois, mais la loi~\eqref{eq:kkl-marg} n'est plus l'exponentielle d'une forme quadratique en $R$.
+
+\paragraph{La loi complète de l'état, par étages.} La loi conjointe de tout l'état se décompose en trois étages, chacun explicite~:
+\begin{equation}
+p(R,b,v,p\mid z_k)=\underbrace{p(R\mid z_k)}_{\text{\eqref{eq:kkl-marg} et a priori}}\ \times\underbrace{p(b\mid z_k,R)}_{\text{gaussienne \eqref{eq:kkl-biais-cond}}}\times\underbrace{p(v,p\mid z_k,R,b)}_{\text{gaussienne}} ,
+\end{equation}
+la dernière étant celle de la section~\ref{sec:kkl-calcul} avec $M_R$ remplacée par $M_R(b)$. On tire donc un état complet en tirant l'attitude, puis les biais, puis la vitesse et la position. C'est ce tirage par étages qui initialise le filtre de Kalman en section~\ref{sec:enchainement}. Les corrélations entre attitude et biais sont ainsi conservées.
+
+\paragraph{La cascade, et pourquoi elle sous-estime l'incertitude.} À titre de comparaison, on considère un traitement en deux étages séparés. L'attitude est estimée par l'observateur affine à biais figés $\hat b$, puis les biais sont réestimés par $\hat b=\mathbb E[b\mid z_k,\hat R]$, et l'on itère jusqu'au point fixe. C'est la version idéalisée d'un étage lent d'estimation des biais~: séparation d'échelles parfaite, pas d'incohérence de mémoire. Les estimées obtenues sont raisonnables, mais chaque étage annonce une incertitude \emph{conditionnelle} à l'estimée de l'autre. Or, pour le cap par exemple,
+\begin{equation}
+\mathrm{Var}[\text{cap}\mid z_k]=\underbrace{\mathbb E\bigl[\mathrm{Var}(\text{cap}\mid z_k,b)\bigr]}_{\text{ce qu'annonce la cascade}}+\underbrace{\mathrm{Var}\bigl(\mathbb E[\text{cap}\mid z_k,b]\bigr)}_{\text{ce qu'elle oublie}} .
+\end{equation}
+Le terme oublié est l'incertitude sur le cap qui vient de l'incertitude sur les biais. Dans le cas gaussien, le rapport des écarts-types vaut $\sqrt{1-\rho^2}$, où $\rho$ est la corrélation entre le cap et les biais. Le facteur 2,2 observé à 120~s (section~\ref{sec:res-alignement}) correspond à $\rho\approx0{,}9$~: le cap et les biais sont alors presque indiscernables, et les séparer en deux étages revient à ignorer l'essentiel de l'incertitude.
+
+\subsection{Bruit de processus et autres limites}\label{sec:kkl-limites}
+
+\paragraph{Bruit de processus.} Supposons que le modèle affine reçoive, d'une époque à la suivante, un bruit additif~: $\mathcal X_{k+1}=\Phi_k\mathcal X_k+c_k+\Gamma_k\nu_k$ avec $\nu_k\sim\cN(0,Q_k)$. Le même calcul que pour la proposition~\ref{prop:bruit} donne
+\begin{equation}
+\begin{aligned}
+\tilde z_{k+1}&=A\,\tilde z_k-C_k\,\nu_k+B\,n_{k+1},\qquad C_k=A\,M_k\,\Phi_k^{-1}\Gamma_k,\\
+\Sigma_{k+1}&=A\,\Sigma_kA^\T+B\,R\,B^\T+C_k\,Q_k\,C_k^\T ,
+\end{aligned}
+\end{equation}
+où $\Phi_k$ désigne ici la transition d'une époque à la suivante et $M_k$ la matrice de $T_k$ à l'époque $k$.
+L'erreur $\tilde z_k$ reste gaussienne, et sa covariance se calcule encore en ligne. La région de confiance de la proposition~\ref{prop:region} reste donc valable, avec cette nouvelle covariance. En revanche, $\tilde z_k$ n'est plus indépendant de l'état, puisque tous deux dépendent des bruits passés~: la vraisemblance~\eqref{eq:kkl-vrais} devient une approximation. Dans ce rapport, le bruit inertiel est très faible devant le bruit GPS et ce terme est négligé. Il devra être pris en compte pour une centrale de moindre qualité.
+
+\paragraph{Autres limites.} L'application $T_k$ est exacte sans biais, à la linéarisation de la gravité près, et approchée au premier ordre avec biais. Les valeurs propres de $A$ sont fixes, alors que l'observabilité du système varie beaucoup au cours du vol. Enfin, les mesures entrent linéairement dans $z$~: il n'y a pas d'innovation que l'on puisse saturer, et un point aberrant contamine toutes les composantes de $z$.
 
 \begin{retenir}
-Pour ce système, l'application $T$ de l'observateur KKL se calcule en ligne par des récurrences linéaires, et le bruit de mesure se propage exactement jusqu'à $z$. On obtient une vraie vraisemblance de l'état, donc une mesure d'incertitude qui ne repose sur aucune linéarisation. Les biais se traitent en les ajoutant à l'état~; la cascade est évaluée à titre de comparaison.
+Dans les coordonnées de l'observateur KKL, l'erreur due au bruit de mesure est gaussienne, de covariance connue à l'avance, quelle que soit la non-linéarité du système (proposition~\ref{prop:bruit}). On en tire une vraisemblance exacte, une région de confiance exacte sans a priori (proposition~\ref{prop:region}), une covariance locale qui diverge quand $T$ cesse d'être injective, et un test de cohérence. La seule perte est la compression des mesures par le filtre, que l'on sait quantifier (proposition~\ref{prop:info}). Pour la navigation, $T$ se calcule en ligne par des récurrences linéaires, et les biais se traitent en les ajoutant à l'état.
 \end{retenir}
 
 \clearpage
@@ -1112,6 +1418,7 @@ Par ordre de priorité.
 \bibitem{andrieupraly} V. Andrieu et L. Praly. On the existence of a Kazantzis--Kravaris/Luenberger observer. \emph{SIAM Journal on Control and Optimization}, 45(2):432--456, 2006.
 \bibitem{bernard} P. Bernard et V. Andrieu. Luenberger observers for nonautonomous nonlinear systems. \emph{IEEE Transactions on Automatic Control}, 64(1):270--281, 2019.
 \bibitem{brivadis} L. Brivadis, V. Andrieu et U. Serres. Luenberger observers for discrete-time nonlinear systems. \emph{IEEE Conference on Decision and Control}, 2019.
+\bibitem{buissonfenet} M. Buisson-Fenet, L. Bahr, V. Morgenthaler et F. Di Meglio. Towards gain tuning for numerical KKL observers. Prépublication arXiv:2204.00318, 2022.
 \end{thebibliography}
 
 \end{document}
