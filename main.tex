@@ -278,7 +278,7 @@ dont l'espérance vaut 15 si la covariance annoncée est la bonne. Une valeur mo
 %======================================================================
 
 \begin{idee}
-Il y a quatre façons de répondre à la question «~que sait-on de l'état~?~». On peut calculer \emph{toute la loi de probabilité} de l'état (point de vue de Zakai)~: c'est la réponse complète, mais elle est coûteuse. On peut chercher \emph{la trajectoire la plus plausible}, celle qui explique les mesures avec les plus petites perturbations (point de vue de Mortensen). On peut résumer ce que l'on sait par \emph{une estimée et une gaussienne} (filtre de Kalman), ce qui est une simplification du point de vue précédent. On peut enfin transformer le problème pour que les mesures entrent dans un \emph{filtre linéaire}, et reporter toute la difficulté dans un changement de coordonnées (observateur KKL).
+Il y a quatre façons de répondre à la question «~que sait-on de l'état~?~». On peut calculer \emph{toute la loi de probabilité} de l'état (point de vue de Zakai)~: c'est la réponse complète, mais elle est trop coûteuse pour être calculée directement, et on l'approche par un nuage de particules. On peut chercher \emph{la trajectoire la plus plausible}, celle qui explique les mesures avec les plus petites perturbations (point de vue de Mortensen). On peut résumer ce que l'on sait par \emph{une estimée et une gaussienne} (filtre de Kalman), ce qui est une simplification du point de vue précédent. On peut enfin transformer le problème pour que les mesures entrent dans un \emph{filtre linéaire}, et reporter toute la difficulté dans un changement de coordonnées (observateur KKL).
 \end{idee}
 
 \subsection{Loi conditionnelle~: Zakai, Fokker--Planck et Bayes}
@@ -293,6 +293,8 @@ où $\mathcal L^*$ est l'opérateur de Fokker--Planck. Ici les mesures arrivent 
 p(t_k^+,x)\ \propto\ p(t_k^-,x)\;\ell\bigl(y_k-h(x)\bigr),
 \end{equation}
 avec $\ell$ la densité du bruit de mesure, gaussienne ou non. Une discrétisation sur grille est exclue en dimension 15~: dix points par direction donnent déjà $10^{15}$ inconnues.
+
+On ne résout donc pas ces équations directement. On les approche par une méthode de Monte-Carlo~: la densité $p$ est représentée par un nuage de points pondérés, les \emph{particules}, que l'on fait avancer avec le modèle et que l'on repondère à chaque mesure. C'est le filtre particulaire de la section~\ref{sec:pf}. Dans la suite, le «~point de vue de Zakai~» désigne ce filtre~: il vise la même loi que l'équation de Zakai, sans jamais résoudre l'équation elle-même.
 
 \subsection{Énergie minimale~: Mortensen}
 
@@ -446,7 +448,15 @@ Pour Huber et $\ell_1$, la correction $K(y-h)$ est bornée~: l'injection de sort
 \begin{idee}
 Au lieu d'une seule hypothèse, le filtre en suit des \emph{milliers} à la fois, les particules. Chaque mesure donne une note à chaque particule~: celles qui expliquent mal la mesure disparaissent, celles qui l'expliquent bien se multiplient. Le nuage de particules dessine alors la loi de l'état, quelle que soit sa forme. «~Rao-Blackwellisé~» signifie que l'on ne tire au hasard que ce qui est vraiment non linéaire, l'attitude et le biais gyrométrique~; le reste est traité exactement par un petit filtre de Kalman attaché à chaque particule. C'est l'estimateur de référence de ce rapport~: coûteux, mais le plus proche de la vraie loi.
 \end{idee}
-%======================================================================
+
+\subsection{De l'équation de Zakai au filtre particulaire}
+
+La section~\ref{sec:cadre} a établi que la loi de l'état sachant les mesures obéit aux relations~\eqref{eq:fpk}, version à mesures discrètes de l'équation de Zakai, et qu'il est impossible de les résoudre sur une grille en dimension 15. Le filtre particulaire en est l'approximation de Monte-Carlo, et chacune de ses deux opérations correspond à l'une des deux relations.
+\begin{itemize}
+\item \emph{Propagation.} Chaque particule avance selon le modèle, avec son propre tirage du bruit. Le nuage suit ainsi l'équation de Fokker--Planck sans qu'on ait à la discrétiser.
+\item \emph{Correction.} À chaque mesure, le poids de chaque particule est multiplié par la vraisemblance de la mesure~: c'est la formule de Bayes.
+\end{itemize}
+Quand le nombre de particules tend vers l'infini, le nuage pondéré converge vers la loi exacte. Avec un nombre fini de particules, c'est une approximation, dont la qualité dépend de la dimension de ce que l'on échantillonne. D'où l'intérêt de la structure décrite ci-dessous, qui ramène cette dimension de 15 à 6.
 
 \subsection{Structure conditionnellement linéaire}
 
@@ -1067,7 +1077,7 @@ Chaque recommandation est suivie de sa raison et de la section qui l'établit.
 \item \textbf{Modèle exact.} Les estimateurs connaissent le vrai modèle et les vraies statistiques de bruit. Le classement peut changer avec un modèle erroné.
 \item \textbf{Enchaînement.} Il est évalué sans mesure aberrante et sans coupure GPS pendant l'alignement. La perte de Cauchy de l'étage de vol est évaluée seule (section~\ref{sec:res-aberrant}), pas dans l'enchaînement.
 \item \textbf{Observateur KKL.} L'application $T$ est développée au premier ordre autour de biais nuls, ce qui limite l'alignement à environ deux minutes sans recentrage. Son comportement pendant une coupure GPS n'est pas évalué.
-\item \textbf{Filtre particulaire.} Il sert de référence, mais sa covariance dépend de la largeur du noyau de régularisation, et une mesure aberrante arrivant comme premier point après une coupure GPS le trompe durablement avec 3000 particules.
+\item \textbf{Filtre particulaire.} Il approche la loi conditionnelle sans résoudre l'équation de Zakai, qui n'est donc pas testée directement. Il sert de référence, mais sa covariance dépend de la largeur du noyau de régularisation, et une mesure aberrante arrivant comme premier point après une coupure GPS le trompe durablement avec 3000 particules.
 \item \textbf{Niveau de preuve.} Plusieurs résultats reposent sur une seule réalisation (tableau~\ref{tab:preuve}).
 \item \textbf{Modélisation.} Biais additifs, Terre sphérique.
 \end{itemize}
