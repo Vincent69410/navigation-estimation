@@ -19,7 +19,6 @@
 \usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
 
 % --- francisation sans babel (pour compiler sur une installation minimale) ---
-\newcommand{\modifACD}[1]{{\color{red}#1}}
 \renewcommand{\contentsname}{Table des matières}
 \renewcommand{\figurename}{Figure}
 \renewcommand{\tablename}{Tableau}
@@ -45,6 +44,7 @@
 \newcommand{\dd}{\mathrm{d}}
 \newcommand{\Om}{\Omega_e}
 \newcommand{\mode}[1]{\textsf{#1}}
+\newcommand{\modifACD}[1]{{\color{red}#1}}   % commentaires d'Alexandre
 \newcommand{\vstd}{\textsf{standard}}
 \newcommand{\vreset}{\textsf{reset seul}}
 \newcommand{\vcomp}{\textsf{complète}}
@@ -70,7 +70,7 @@
 \end{center}
 
 \begin{abstract}
-Ce rapport compare quatre familles d'estimateurs pour la navigation inertielle aidée par GPS, sur un modèle à 15 états en repère terrestre (Terre sphérique en rotation, gravité dépendant de la position)~: un filtre de Kalman étendu invariant, un filtre particulaire Rao-Blackwellisé, un estimateur à horizon glissant à énergie minimale et un observateur de Kazantzis--Kravaris--Luenberger (KKL). Chaque estimateur est jugé sur sa précision, sur son coût, et surtout sur la \emph{cohérence} de l'incertitude qu'il annonce. Quatre résultats se dégagent. En vol établi, le filtre de Kalman invariant est aussi précis et aussi cohérent que les méthodes qui calculent la loi complète de l'état, pour un coût vingt fois moindre. Pendant l'alignement, tant que le cap est incertain de plusieurs dizaines de degrés, la loi de l'état n'est pas gaussienne et le filtre de Kalman devient trop confiant~; un observateur KKL, dont l'application de changement de coordonnées est ici explicite, fournit alors la bonne loi à faible coût, à condition d'estimer les biais en même temps que l'attitude. On montre pour cela que le bruit de mesure se propage exactement dans les coordonnées de cet observateur, ce qui donne une vraisemblance et une région de confiance en forme close~; à notre connaissance, cette mesure d'incertitude est nouvelle pour les observateurs KKL. La mise à jour du filtre de Kalman fait intervenir deux corrections géométriques qui vont ensemble~: n'appliquer que l'une des deux dégrade le filtre. Enfin, enchaîner l'observateur KKL pendant l'alignement puis le filtre de Kalman en vol donne, sur 30 réalisations, une incertitude correcte dans toutes les phases de vol, coupure GPS comprise. Le rapport se termine par des recommandations et par leur domaine de validité.
+Ce rapport compare quatre familles d'estimateurs pour la navigation inertielle aidée par GPS, sur un modèle à 15 états en repère terrestre (Terre sphérique en rotation, gravité dépendant de la position)~: un filtre de Kalman étendu invariant, un filtre particulaire Rao-Blackwellisé, un estimateur à horizon glissant à énergie minimale et un observateur de Kazantzis--Kravaris--Luenberger (KKL). Chaque estimateur est jugé sur sa précision, sur son coût, et surtout sur la \emph{cohérence} de l'incertitude qu'il annonce. Quatre résultats se dégagent. En vol établi, le filtre de Kalman invariant est aussi précis et aussi cohérent que les méthodes qui calculent la loi complète de l'état, pour un coût vingt fois moindre. Pendant l'alignement, tant que le cap est incertain de plusieurs dizaines de degrés, la loi de l'état n'est pas gaussienne et le filtre de Kalman devient trop confiant~; un observateur KKL, dont l'application de changement de coordonnées est ici explicite, fournit alors la bonne loi à faible coût, à condition d'estimer les biais en même temps que l'attitude. On montre pour cela que le bruit de mesure se propage exactement dans les coordonnées de cet observateur, ce qui donne une vraisemblance et une région de confiance en forme close~; à notre connaissance, cette mesure d'incertitude est nouvelle pour les observateurs KKL. La mise à jour du filtre de Kalman fait intervenir deux corrections géométriques qui vont ensemble~: n'appliquer que l'une des deux dégrade le filtre~; et la représentation des biais dans un groupe tangent, indifférente pour des biais petits, devient nettement préférable quand ils sont grands. Enfin, enchaîner l'observateur KKL pendant l'alignement puis le filtre de Kalman en vol donne, sur 30 réalisations, une incertitude correcte dans toutes les phases de vol, coupure GPS comprise. Le rapport se termine par des recommandations et par leur domaine de validité.
 \end{abstract}
 
 \tableofcontents
@@ -106,7 +106,7 @@ Le rapport cherche à répondre à cinq questions.
 \begin{enumerate}
 \item En vol établi, un filtre de Kalman suffit-il, ou gagne-t-on à utiliser des méthodes plus riches~?
 \item Que sait-on réellement du cap pendant l'alignement, et quel estimateur le décrit correctement~?
-\item Comment écrire la mise à jour d'un filtre de Kalman sur un groupe de Lie pour que sa covariance reste juste~?
+\item Comment écrire un filtre de Kalman sur un groupe de Lie, pour la représentation des biais comme pour la mise à jour, afin que sa covariance reste juste~?
 \item Que devient l'incertitude annoncée en présence de mesures aberrantes~?
 \item Peut-on combiner un estimateur d'alignement et un filtre de vol sans perdre en qualité~?
 \end{enumerate}
@@ -119,7 +119,7 @@ Trois critères servent à juger un estimateur~: sa \emph{précision} (l'erreur 
 \item \textbf{En vol établi, un filtre de Kalman invariant suffit.} Il est aussi précis et aussi cohérent que le filtre particulaire et que l'estimateur à horizon glissant, pour un coût vingt fois moindre (section~\ref{sec:res-vol}).
 \item \textbf{Pendant l'alignement, la loi du cap n'est pas gaussienne.} Le filtre particulaire, le profil de la fonction valeur et l'observateur KKL s'accordent sur cette loi~; le filtre de Kalman, lui, est trop confiant (section~\ref{sec:res-alignement}).
 \item \textbf{L'observateur KKL est un bon estimateur d'alignement.} Son application $T$ est explicite pour ce système, sa mesure d'incertitude est exacte vis-à-vis du bruit de mesure, et il n'a besoin d'aucune initialisation. Les biais doivent être estimés avec l'attitude~: une cascade sous-estime l'incertitude d'un facteur deux (section~\ref{sec:res-alignement}).
-\item \textbf{La mise à jour du filtre de Kalman demande deux corrections géométriques, ensemble.} En appliquer une seule est pire que n'en appliquer aucune (section~\ref{sec:res-maj}).
+\item \textbf{La mise à jour du filtre de Kalman demande deux corrections géométriques, ensemble.} En appliquer une seule est pire que n'en appliquer aucune (section~\ref{sec:res-maj}). Par ailleurs, placer les biais dans un groupe tangent ne change rien pour des biais petits, et améliore nettement le filtre pour des biais grands (section~\ref{sec:res-tangent}).
 \item \textbf{Contre les mesures aberrantes, borner l'influence ne suffit pas.} Les pertes convexes préservent la précision mais faussent la covariance (section~\ref{sec:res-aberrant}).
 \item \textbf{L'enchaînement KKL puis filtre de Kalman est cohérent du début à la fin du vol,} sur 30 réalisations, là où le filtre de Kalman seul reste trop confiant (section~\ref{sec:enchainement}).
 \end{enumerate}
@@ -127,7 +127,7 @@ Trois critères servent à juger un estimateur~: sa \emph{précision} (l'erreur 
 
 \subsection{Périmètre, hypothèses et niveau de preuve}
 
-\paragraph{Modèle.} Les biais des capteurs sont traités de façon additive, la Terre est sphérique, et le temps est discret, au pas de la centrale inertielle. Une représentation des biais dans un groupe tangent n'est pas étudiée.
+\paragraph{Modèle.} La Terre est sphérique, et le temps est discret, au pas de la centrale inertielle. Les biais des capteurs sont traités de deux façons~: de façon additive, qui est la formulation utilisée par les quatre estimateurs, et dans un groupe tangent, pour le filtre de Kalman seulement (sections~\ref{sec:tangent} et~\ref{sec:res-tangent}).
 
 \paragraph{Simulation.} Tous les résultats sont numériques. La vérité simulée est exactement le modèle discret utilisé par les estimateurs, qui disposent donc du bon modèle et des bonnes statistiques de bruit. Les caractéristiques des capteurs sont données au tableau~\ref{tab:params}.
 
@@ -144,6 +144,7 @@ Résultat & Appui\\
 Loi du cap pendant l'alignement (\ref{sec:res-alignement}) & 1 réalisation par cas\\
 Mise à jour à un pas (\ref{sec:res-maj}) & loi exacte, $10^6$ tirages, 4 cas\\
 Mise à jour sur un vol complet (\ref{sec:res-maj}) & 20 réalisations\\
+Biais additifs ou groupe tangent (\ref{sec:res-tangent}) & 14 et 16 réalisations\\
 Mesures aberrantes (\ref{sec:res-aberrant}) & 1 réalisation\\
 Enchaînement alignement puis vol (\ref{sec:enchainement}) & 30 réalisations\\
 \bottomrule
@@ -214,12 +215,6 @@ On note $T=(R,v,p)\in\SEt$. L'erreur $\eps=(\eps_R,\eps_v,\eps_p,\eps_{b_\omega}
 \begin{equation}\label{eq:boxplus}
 X=\Xh\bp\eps\quad\Longleftrightarrow\quad T=\hat T\exp(\eps_T^\wedge),\qquad b=\hat b+\eps_b,
 \end{equation}
-\modifACD{
-Pour utiliser la meilleure formulation du filtrage sur groupe de Lie, il faut définir l'état $X=(T,\beta)$, avec $\beta=-Ad_T[b^\wedge]$. Les relations sur l'erreur deviennent
-\begin{equation}\label{eq:boxplus}
-X=\hat X\exp(\eps^\wedge),\qquad T=\hat T\exp(\eps_T^\wedge),\qquad \alpha=\hat \alpha + Ad_{\hat T} [(J_l(\eps_T) \eps_\alpha)^\wedge].
-\end{equation}
-}
 c'est-à-dire
 \begin{equation}\label{eq:boxplus-detail}
 R=\Rh\,e^{\eps_R^\times},\qquad v=\hat v+\Rh\,\Jl(\eps_R)\,\eps_v,\qquad p=\hat p+\Rh\,\Jl(\eps_R)\,\eps_p,
@@ -236,31 +231,55 @@ A=\begin{bmatrix}
 \qquad
 \Gamma(p)=\frac{\partial g_e}{\partial p}=-\frac{\mu}{|p|^3}\Bigl(I-3\,\frac{pp^\T}{|p|^2}\Bigr).
 \end{equation}
-
-\modifACD{
-Et forcément cela change la matrice A :
-$$
-A=\begin{bmatrix}
-A_1 & I_9 \\
-A_2 A_1 & A_2
-\end{bmatrix}, \text{ avec } A_1=\begin{bmatrix}
--\tilde\omega^\times & 0 & 0\\
--\tilde a^\times & -\tilde\omega^\times & \Rh^\T\Gamma(\hat p)\Rh \\
-0 & I & -\tilde\omega^\times
-\end{bmatrix} \text{ et } A_2=ad_{\hat b }^\vee = \begin{bmatrix}
-\hat b_\omega^\times & 0 & 0\\
-\hat b_a^\times & \hat b_\omega^\times & 0 \\
-\hat b_\kappa^\times & 0 & \hat b_\omega^\times
-\end{bmatrix}
-$$
-}
-
 La matrice $A$ ne dépend de l'état estimé que par le gradient de gravité $\Gamma$, de l'ordre de $\mu/R_E^3\approx1{,}5\cdot10^{-6}\ \mathrm{s^{-2}}$~: c'est lui qui porte l'effet Schuler. Sur un pas, $F=e^{A\delta t}$ (développé à l'ordre trois) et la covariance du bruit de processus $Q$ s'obtient avec $\int_0^{\delta t}e^{As}\dd s\,G$. Ces expressions ont été vérifiées par différences finies sur l'application discrète $\Phi$.
 
 Dans cette carte, la jacobienne de la mesure~\eqref{eq:mesure} au point $\eps=0$ est
 \begin{equation}\label{eq:H}
 H(\Xh)=\begin{bmatrix}0 & M_v\Rh & M_p\Rh & 0 & 0\end{bmatrix}.
 \end{equation}
+
+\subsection{Variante~: biais dans le groupe tangent}\label{sec:tangent}
+
+La carte précédente traite les biais de façon additive. Une formulation plus aboutie, due à~\cite{fornasier}, place les biais dans l'algèbre de Lie de la pose et fait agir la pose sur eux. C'est la formulation à retenir en général pour le filtrage sur groupe de Lie~; elle est comparée à la carte additive en section~\ref{sec:res-tangent}.
+
+\paragraph{État.} Pour que la position ait la même structure que l'attitude et la vitesse, on lui adjoint une entrée virtuelle $\vartheta$, nulle en pratique, et son biais virtuel $b_\vartheta$~: $\dot p=R\,(\vartheta-b_\vartheta)+v-\Om^\times p$. On note $b=(b_\omega,b_a,b_\vartheta)\in\RR^9$. L'état est alors un élément du groupe tangent $\mathbf{G_T}=\SEt\ltimes\mathfrak{se}_2(3)$,
+\begin{equation}
+X=(T,\beta),\qquad \beta=-\mathrm{Ad}_T\bigl[b^\wedge\bigr],
+\end{equation}
+dont le produit est $(T_1,\beta_1)(T_2,\beta_2)=(T_1T_2,\ \beta_1+\mathrm{Ad}_{T_1}[\beta_2])$.
+
+\paragraph{Erreur.} L'erreur $\eps=(\eps_T,\eps_\beta)\in\RR^{18}$ est définie par $X=\Xh\exp(\eps^\wedge)$, ce qui s'écrit
+\begin{equation}\label{eq:boxplus-tangent}
+T=\hat T\exp(\eps_T^\wedge),\qquad \beta=\hat\beta+\mathrm{Ad}_{\hat T}\Bigl[\bigl(\Jl^{\SEt}(\eps_T)\,\eps_\beta\bigr)^\wedge\Bigr],
+\end{equation}
+où $\Jl^{\SEt}$ est le jacobien à gauche de $\SEt$. En termes de biais physiques, cela donne $b=\mathrm{Ad}_{\exp(-\eps_T^\wedge)}\bigl[\hat b-\Jl^{\SEt}(\eps_T)\,\eps_\beta\bigr]$, soit au premier ordre
+\begin{equation}\label{eq:tangent-biais}
+b-\hat b\approx-\eps_\beta+\mathrm{ad}_{\hat b}\,\eps_T .
+\end{equation}
+L'erreur de biais et l'erreur de pose sont donc couplées dès la définition de la carte, par le terme $\mathrm{ad}_{\hat b}\,\eps_T$. Ce couplage est négligeable quand les biais sont petits, et ne l'est plus quand ils sont grands.
+
+\paragraph{Matrice de l'erreur.} La dynamique linéarisée devient $\dot\eps=A\,\eps+B\,\eta$ avec, pour des biais constants,
+\begin{equation}\label{eq:A-tangent}
+A=\begin{bmatrix}A_1 & I_9\\ A_2A_1 & A_2\end{bmatrix},\qquad
+A_1=\begin{bmatrix}
+-\omega^\times & 0 & 0\\
+-a^\times & -\omega^\times & \Rh^\T\Gamma(\hat p)\Rh\\
+-\vartheta^\times & I & -\omega^\times
+\end{bmatrix},\qquad
+A_2=\mathrm{ad}_{\hat b}=\begin{bmatrix}
+\hat b_\omega^\times & 0 & 0\\
+\hat b_a^\times & \hat b_\omega^\times & 0\\
+\hat b_\vartheta^\times & 0 & \hat b_\omega^\times
+\end{bmatrix},
+\end{equation}
+et $B=\begin{bmatrix}-I_9&0\\-A_2&-I_9\end{bmatrix}$. Deux points sont à noter par rapport à~\eqref{eq:A}.
+\begin{itemize}
+\item \emph{Le bloc $A_1$ s'écrit avec les entrées mesurées $\omega$, $a$, $\vartheta$, et non avec les entrées corrigées des biais} $\tilde\omega$, $\tilde a$. La correction par les biais est portée par le bloc $I_9$ et par $A_2$. Écrire $A_1$ avec $\tilde\omega$ et $\tilde a$ tout en gardant ces blocs compterait les biais deux fois.
+\item \emph{Le biais estimé intervient dans $A$}, par $A_2$, alors qu'il n'apparaît dans~\eqref{eq:A} que par les entrées corrigées.
+\end{itemize}
+La matrice~\eqref{eq:A-tangent} a été vérifiée par différences finies sur le modèle discret, dans la carte~\eqref{eq:boxplus-tangent}, y compris avec des biais quarante fois plus grands que ceux du tableau~\ref{tab:params}. La jacobienne de mesure~\eqref{eq:H} est inchangée, complétée par des zéros.
+
+\paragraph{Usage dans ce rapport.} Le filtre de Kalman invariant est implémenté dans les deux formulations. Le filtre particulaire, l'estimateur à horizon glissant et l'observateur KKL utilisent des biais additifs~; pour ces trois estimateurs, qui ne reposent pas sur une linéarisation unique autour de l'estimée, le choix de la carte des biais importe moins.
 
 \subsection{Scénarios d'essai}\label{sec:scenarios}
 
@@ -402,10 +421,11 @@ Sur un groupe de Lie, les opérations ne commutent pas, et deux effets apparaiss
 \begin{equation}\label{eq:mesure-exacte}
 y-\hat p=\Rh\,\Jl(\eps_R)\,\eps_p+n=\Rh\bigl(\eps_p+\tfrac12\,\eps_R\times\eps_p+\dots\bigr)+n .
 \end{equation}
-La jacobienne~\eqref{eq:H} néglige le terme $\tfrac12\eps_R\times\eps_p$. On relinéarise donc au point de mise à jour $\eps=\delta$. Comme $\Xh\bp(\delta+\xi)=(\Xh\bp\delta)\bp(\Jr(\delta)\xi)+O(|\xi|^2)$, la jacobienne en $\delta$ est
-
-\modifACD{à quoi correspond le terme $\xi$ ?}
-
+La jacobienne~\eqref{eq:H} néglige le terme $\tfrac12\eps_R\times\eps_p$. On relinéarise donc au point de mise à jour $\eps=\delta$, où $\delta$ est la correction que l'on s'apprête à appliquer. Pour cela on écrit l'erreur sous la forme
+\begin{equation}\label{eq:xi}
+\eps=\delta+\xi ,
+\end{equation}
+où $\xi$ est l'\emph{erreur résiduelle}~: ce qui reste de l'erreur une fois la correction $\delta$ retirée, exprimé dans l'ancienne carte (celle centrée en $\Xh$). Avant la mise à jour $\delta=0$ et $\xi=\eps$~; après, $\xi$ est petit et de moyenne nulle. Linéariser la mesure en $\delta$, c'est la développer au premier ordre en $\xi$. Comme $\Xh\bp(\delta+\xi)=(\Xh\bp\delta)\bp(\Jr(\delta)\xi)+O(|\xi|^2)$, la jacobienne en $\delta$ est
 \begin{equation}\label{eq:Hdelta}
 H_\delta=H(\Xh\bp\delta)\,\Jr(\delta),\qquad \Jr(\delta)=\mathrm{diag}\bigl(\Jr^{\SEt}(\delta_T),\,I_6\bigr),\qquad
 \Jr^{\SEt}(\delta_T)=\sum_{k\ge0}\frac{(-1)^k}{(k+1)!}\,\mathrm{ad}_{\delta_T}^k ,
@@ -416,7 +436,7 @@ K_\delta=PH_\delta^\T\bigl(H_\delta PH_\delta^\T+R\bigr)^{-1},\qquad
 \delta\leftarrow K_\delta\bigl(y-h(\Xh\bp\delta)+H_\delta\,\delta\bigr).
 \end{equation}
 
-\paragraph{Seconde correction~: changer de carte.} Après $\Xh^+=\Xh\bp\delta$, l'erreur doit être exprimée dans la carte centrée sur la nouvelle estimée. Si $\eps=\delta+\xi$ dans l'ancienne carte, alors $\eps^+=\Jr(\delta)\,\xi+O(|\xi|^2)$ dans la nouvelle. La covariance doit donc être transportée, opération appelée \emph{reset}~:
+\paragraph{Seconde correction~: changer de carte.} Après $\Xh^+=\Xh\bp\delta$, l'erreur doit être exprimée dans la carte centrée sur la nouvelle estimée. Avec la décomposition~\eqref{eq:xi}, l'erreur résiduelle $\xi$ de l'ancienne carte devient $\eps^+=\Jr(\delta)\,\xi+O(|\xi|^2)$ dans la nouvelle. La covariance doit donc être transportée, opération appelée \emph{reset}~:
 \begin{equation}\label{eq:reset}
 \bar P=(I-K_\delta H_\delta)\,P\,(I-K_\delta H_\delta)^\T+K_\delta RK_\delta^\T,\qquad
 P^+=\Jr(\delta)\,\bar P\,\Jr(\delta)^\T .
@@ -459,8 +479,8 @@ Appliquer le reset~\eqref{eq:reset} sans relinéariser la mesure. Le filtre croi
 La variante \vcomp{} est exacte au premier ordre en $\delta$, pas au-delà. Prenons un a priori isotrope et indépendant, $\eps_p\sim\cN(0,\sigma_p^2I)$, $\eps_R\sim\cN(0,\sigma_R^2)$ sur le cap, et une mesure de position très précise. Le long de la vallée $\Jl(\theta)\eps_p=d$, le coût exact vaut $|\Jl(\theta)^{-1}d|^2/(2\sigma_p^2)=|d|^2(1+\theta^2/12)/(2\sigma_p^2)$ pour $d$ horizontal, alors que la linéarisation en $\delta$ donne $|d|^2(1+\theta^2/4)/(2\sigma_p^2)$~: il manque le terme d'ordre deux de $\Jl^{-1}$. L'information de cap annoncée vaut donc $1/\sigma_R^2+|d|^2/(4\sigma_p^2)$ au lieu de $1/\sigma_R^2+|d|^2/(12\sigma_p^2)$. Numériquement, pour $\sigma_R=30^\circ$, $\sigma_p=50$~m et $|d|\approx56$~m, Gauss--Newton annonce un écart-type de cap de $28{,}9^\circ$, la hessienne complète du coût donne $29{,}6^\circ$, et la vraie loi a posteriori $30{,}2^\circ$. L'effet est donc faible sur une mise à jour, mais il se cumule quand l'incertitude de cap est très grande.
 \end{remarque}
 
-\begin{remarque}[Biais dans un groupe tangent]
-Si les biais sont représentés dans un groupe tangent plutôt que de façon additive, $\Jr$ devient le jacobien à droite du groupe complet, biais compris. La structure~\eqref{eq:Hdelta}--\eqref{eq:reset} est inchangée.
+\begin{remarque}[Mise à jour sur le groupe tangent]
+Dans la formulation de la section~\ref{sec:tangent}, la mise à jour garde la même structure~\eqref{eq:Hdelta}--\eqref{eq:reset}. Le jacobien $\Jr$ est alors celui du groupe tangent complet, de taille 18, obtenu par la même série avec la matrice adjointe $\begin{bmatrix}\mathrm{ad}_{\delta_T}&0\\ \mathrm{ad}_{\delta_\beta}&\mathrm{ad}_{\delta_T}\end{bmatrix}$. Les trois variantes de mise à jour s'y définissent de la même façon.
 \end{remarque}
 
 \subsection{Pertes de mesure robustes}\label{sec:pertes}
@@ -1210,6 +1230,62 @@ Le reset seul est nettement mauvais dans toutes les phases. Avec un cap initial 
 Les deux corrections géométriques vont ensemble. Le reset seul est à proscrire. La variante \vcomp{} est la seule exacte au premier ordre~; elle ne suffit pas, à elle seule, à rendre le filtre de Kalman cohérent quand le cap initial est très incertain.
 \end{retenir}
 
+\subsection{Biais additifs ou groupe tangent~?}\label{sec:res-tangent}
+
+On compare le filtre de Kalman invariant dans ses deux formulations des biais (sections~\ref{sec:carte} et~\ref{sec:tangent}), chacune avec les variantes \vstd{} et \vcomp{} de la mise à jour, sur le scénario~A.
+
+\paragraph{Avec les capteurs du tableau~\ref{tab:params}.} Les biais valent $10^\circ$/h et 1~mg. Le tableau~\ref{tab:tangent1} donne le NEES par phase de vol.
+
+\begin{table}[!htbp]
+\centering
+\caption{Biais additifs ou groupe tangent, capteurs nominaux, cap initial à $30^\circ$, 14 réalisations. NEES (attendu~: 15), moyenne $\pm$ erreur standard.}\label{tab:tangent1}
+\small
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+Formulation, variante & Sol & Alignement & Vol & Coupure & Reprise & Fin\\
+\midrule
+Additive, \vstd{} & $17{,}1\pm1{,}5$ & $32\pm10$ & $17{,}0\pm2{,}2$ & $19{,}3\pm2{,}9$ & $20{,}3\pm2{,}2$ & $17{,}1\pm1{,}4$\\
+Additive, \vcomp{} & $18{,}2\pm1{,}6$ & $33\pm9$ & $18{,}6\pm2{,}2$ & $20{,}3\pm2{,}9$ & $20{,}1\pm2{,}0$ & $17{,}1\pm1{,}4$\\
+Groupe tangent, \vstd{} & $17{,}1\pm1{,}5$ & $32\pm10$ & $16{,}0\pm1{,}9$ & $18{,}9\pm2{,}8$ & $20{,}2\pm1{,}9$ & $17{,}5\pm1{,}1$\\
+Groupe tangent, \vcomp{} & $18{,}3\pm1{,}7$ & $31\pm9$ & $16{,}3\pm2{,}0$ & $19{,}4\pm3{,}1$ & $19{,}9\pm1{,}8$ & $18{,}7\pm1{,}7$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Les quatre filtres sont indiscernables~: tous les écarts sont inférieurs aux erreurs standard, et l'erreur de position finale vaut 7,9 à 8,1~m dans les quatre cas. Le constat est le même avec un cap initial incertain de $45^\circ$ (16 réalisations). C'est conforme à~\eqref{eq:tangent-biais}~: le couplage $\mathrm{ad}_{\hat b}\,\eps_T$ est proportionnel aux biais, qui sont ici très petits.
+
+\paragraph{Avec des biais trente fois plus grands.} On porte les biais à $300^\circ$/h et 30~mg, ordre de grandeur d'une centrale de bas de gamme, sans changer le reste. L'a priori sur les biais est adapté en conséquence.
+
+\begin{table}[!htbp]
+\centering
+\caption{Biais additifs ou groupe tangent, biais de $300^\circ$/h et 30~mg, cap initial à $30^\circ$, 16 réalisations. Moyenne $\pm$ erreur standard.}\label{tab:tangent2}
+\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+ & \multicolumn{2}{c}{NEES (attendu~: 15)} & (err. cap / $\sigma$)$^2$ & \multicolumn{2}{c}{Erreur de position (m)}\\
+\cmidrule(lr){2-3}\cmidrule(lr){5-6}
+Formulation, variante & alignement & vol & en vol & reprise & fin\\
+\midrule
+Additive, \vstd{} & $2100\pm1000$ & $2600\pm1100$ & $13{,}9\pm5{,}7$ & $1900\pm1500$ & $1400\pm1300$\\
+Additive, \vcomp{} & $1900\pm900$ & $2200\pm1000$ & $3{,}6\pm1{,}6$ & $23\pm4$ & $30\pm6$\\
+Groupe tangent, \vstd{} & $216\pm48$ & $219\pm60$ & $1{,}8\pm0{,}5$ & $118\pm34$ & $33\pm8$\\
+Groupe tangent, \vcomp{} & $261\pm81$ & $238\pm99$ & $1{,}3\pm0{,}3$ & $18\pm2$ & $15\pm3$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Cette fois les formulations se séparent nettement (tableau~\ref{tab:tangent2}).
+\begin{itemize}
+\item \emph{Le groupe tangent divise le NEES par dix} avant la coupure GPS, et ramène l'erreur de cap normalisée près de sa valeur attendue.
+\item \emph{La variante \vcomp{} de la mise à jour est décisive à la reprise du GPS.} Avec la variante \vstd{}, l'erreur de position de la formulation additive reste supérieure au kilomètre en moyenne, avec une très grande dispersion entre réalisations, et la formulation tangente ne retrouve la position que lentement.
+\item \emph{La meilleure combinaison est le groupe tangent avec la mise à jour \vcomp{}}~: 15~m d'erreur finale, contre 30 à 33~m pour les deux combinaisons intermédiaires.
+\item \emph{Aucun filtre n'est cohérent dans ce régime.} Le NEES reste plus de dix fois trop grand même dans le meilleur cas. Avec de tels biais, un filtre de Kalman seul ne suffit pas, et l'observateur KKL de la section~\ref{sec:kkl}, dont le développement en les biais suppose qu'ils sont petits, devrait lui aussi être revu.
+\end{itemize}
+
+\begin{retenir}
+Avec des biais de l'ordre de $10^\circ$/h et 1~mg, traiter les biais de façon additive ou dans le groupe tangent ne change rien de mesurable. Avec des biais trente fois plus grands, le groupe tangent est nettement préférable, et il se combine utilement avec la mise à jour \vcomp{}. La formulation sur le groupe tangent est donc celle à retenir par défaut~: elle ne coûte rien quand les biais sont petits, et elle protège quand ils sont grands.
+\end{retenir}
+
 \subsection{Que devient l'incertitude avec des mesures aberrantes~?}\label{sec:res-aberrant}
 
 Dans le scénario~B, 14 des 108 points GPS reçus après le décollage sont aberrants. On compare les pertes de mesure du tableau~\ref{tab:pertes} dans le filtre de Kalman et dans l'estimateur à horizon glissant, et le filtre particulaire muni du modèle de bruit en mélange.
@@ -1347,13 +1423,15 @@ Chaque recommandation est suivie de sa raison et de la section qui l'établit.
 
 \paragraph{3. À la mise à jour, relinéariser la mesure et changer de carte ensemble.} Ces deux corrections se compensent en partie. Le changement de carte seul crée une information fictive sur le cap. Quand l'incertitude d'attitude est petite, les deux deviennent négligeables (section~\ref{sec:res-maj}).
 
-\paragraph{4. Estimer les biais avec l'attitude, jamais dans un étage séparé.} L'attitude et les biais sont corrélés. Si l'on estime l'un en supposant l'autre connu, chaque étage annonce une incertitude trop petite, d'un facteur deux sur le cap dans nos essais (section~\ref{sec:res-alignement}).
+\paragraph{4. Placer les biais dans le groupe tangent.} Pour des biais de $10^\circ$/h et 1~mg, cela ne change rien de mesurable. Pour des biais trente fois plus grands, le NEES est divisé par dix et l'erreur de position finale par deux. Cette formulation ne coûte rien quand les biais sont petits et protège quand ils sont grands (section~\ref{sec:res-tangent}).
 
-\paragraph{5. Contre les mesures aberrantes, ne pas se contenter de borner l'influence.} Une perte convexe protège la précision mais fausse la covariance. Une perte dont l'influence s'éteint est le minimum~; un modèle explicite du bruit est préférable si la covariance doit rester crédible (section~\ref{sec:res-aberrant}).
+\paragraph{5. Estimer les biais avec l'attitude, jamais dans un étage séparé.} L'attitude et les biais sont corrélés. Si l'on estime l'un en supposant l'autre connu, chaque étage annonce une incertitude trop petite, d'un facteur deux sur le cap dans nos essais (section~\ref{sec:res-alignement}).
 
-\paragraph{6. Juger un estimateur sur sa cohérence, pas seulement sur sa précision.} Dans presque tous les essais, les estimateurs comparés ont des erreurs voisines et des cohérences très différentes. En simulation, l'outil est le NEES. En vol, où l'état vrai est inconnu, on surveille les innovations~; l'observateur KKL fournit de plus un test du $\chi^2$ sur son résidu.
+\paragraph{6. Contre les mesures aberrantes, ne pas se contenter de borner l'influence.} Une perte convexe protège la précision mais fausse la covariance. Une perte dont l'influence s'éteint est le minimum~; un modèle explicite du bruit est préférable si la covariance doit rester crédible (section~\ref{sec:res-aberrant}).
 
-\paragraph{7. Moyenner sur plusieurs réalisations.} Les erreurs standard des tableaux~\ref{tab:graines} et~\ref{tab:ench} sont parfois aussi grandes que les écarts que l'on cherche à mesurer~: une réalisation unique ne permet pas de départager deux variantes proches.
+\paragraph{7. Juger un estimateur sur sa cohérence, pas seulement sur sa précision.} Dans presque tous les essais, les estimateurs comparés ont des erreurs voisines et des cohérences très différentes. En simulation, l'outil est le NEES. En vol, où l'état vrai est inconnu, on surveille les innovations~; l'observateur KKL fournit de plus un test du $\chi^2$ sur son résidu.
+
+\paragraph{8. Moyenner sur plusieurs réalisations.} Les erreurs standard des tableaux~\ref{tab:graines} et~\ref{tab:ench} sont parfois aussi grandes que les écarts que l'on cherche à mesurer~: une réalisation unique ne permet pas de départager deux variantes proches.
 
 \subsection{Architecture recommandée}
 
@@ -1382,6 +1460,7 @@ Chaque recommandation est suivie de sa raison et de la section qui l'établit.
 \paragraph{Étage 2, en vol~: le filtre de Kalman étendu invariant.}
 \begin{itemize}
 \item \emph{Propagation} avec le gradient de gravité dans la matrice~\eqref{eq:A}, qui porte l'effet Schuler.
+\item \emph{Biais} placés dans le groupe tangent (section~\ref{sec:tangent}), surtout si la centrale est de qualité modeste.
 \item \emph{Mise à jour} selon l'algorithme~\ref{alg:maj} (variante \vcomp{}). Après un alignement correct, la variante \vstd{} donne les mêmes résultats~; le reset seul reste à proscrire.
 \item \emph{Mesures GPS} pondérées par une perte de Cauchy de seuil $c=3$, pour qu'un point aberrant ne déplace pas l'estimée.
 \end{itemize}
@@ -1414,7 +1493,7 @@ Chaque recommandation est suivie de sa raison et de la section qui l'établit.
 \item \textbf{Observateur KKL.} L'application $T$ est développée au premier ordre autour de biais nuls, ce qui limite l'alignement à environ deux minutes sans recentrage. Son comportement pendant une coupure GPS n'est pas évalué.
 \item \textbf{Filtre particulaire.} Il approche la loi conditionnelle sans résoudre l'équation de Zakai, qui n'est donc pas testée directement. Il sert de référence, mais sa covariance dépend de la largeur du noyau de régularisation, et une mesure aberrante arrivant comme premier point après une coupure GPS le trompe durablement avec 3000 particules.
 \item \textbf{Niveau de preuve.} Plusieurs résultats reposent sur une seule réalisation (tableau~\ref{tab:preuve}).
-\item \textbf{Modélisation.} Biais additifs, Terre sphérique.
+\item \textbf{Modélisation.} Terre sphérique. Le groupe tangent n'est utilisé que dans le filtre de Kalman~; l'enchaînement de la section~\ref{sec:enchainement} a été évalué avec des biais additifs, ce qui est sans conséquence pour les capteurs du tableau~\ref{tab:params}.
 \end{itemize}
 
 \subsection{Perspectives}
@@ -1425,7 +1504,7 @@ Par ordre de priorité.
 \item Évaluer une coupure GPS pendant l'alignement, et recentrer le développement en les biais de l'observateur KKL pour des alignements longs.
 \item Introduire le bruit de processus dans la covariance $\Sigma_k$ de l'observateur KKL.
 \item Ajouter à la mise à jour du filtre invariant le terme d'ordre deux de la remarque~\ref{rem:ordre2}.
-\item Étendre l'analyse à une représentation des biais dans un groupe tangent.
+\item Reprendre l'essai d'enchaînement avec le filtre sur le groupe tangent et des biais grands, régime où aucun filtre n'est cohérent aujourd'hui.
 \item Pour les bruits non gaussiens~: remplacer le coût d'arrivée gaussien de l'horizon glissant par un objet compatible avec des pertes non quadratiques, et étudier une perte $\ell_1$ sur le bruit de processus.
 \end{enumerate}
 
@@ -1448,6 +1527,7 @@ Par ordre de priorité.
 \bibitem{bernard} P. Bernard et V. Andrieu. Luenberger observers for nonautonomous nonlinear systems. \emph{IEEE Transactions on Automatic Control}, 64(1):270--281, 2019.
 \bibitem{brivadis} L. Brivadis, V. Andrieu et U. Serres. Luenberger observers for discrete-time nonlinear systems. \emph{IEEE Conference on Decision and Control}, 2019.
 \bibitem{buissonfenet} M. Buisson-Fenet, L. Bahr, V. Morgenthaler et F. Di Meglio. Towards gain tuning for numerical KKL observers. Prépublication arXiv:2204.00318, 2022.
+\bibitem{fornasier} A. Fornasier, Y. Ng, R. Mahony et S. Weiss. Equivariant filter design for inertial navigation systems with input measurement biases. \emph{IEEE International Conference on Robotics and Automation}, 2022.
 \end{thebibliography}
 
 \end{document}
