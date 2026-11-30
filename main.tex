@@ -19,6 +19,7 @@
 \usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
 
 % --- francisation sans babel (pour compiler sur une installation minimale) ---
+\newcommand{\modifACD}[1]{{\color{red}#1}}
 \renewcommand{\contentsname}{Table des matières}
 \renewcommand{\figurename}{Figure}
 \renewcommand{\tablename}{Tableau}
@@ -213,6 +214,12 @@ On note $T=(R,v,p)\in\SEt$. L'erreur $\eps=(\eps_R,\eps_v,\eps_p,\eps_{b_\omega}
 \begin{equation}\label{eq:boxplus}
 X=\Xh\bp\eps\quad\Longleftrightarrow\quad T=\hat T\exp(\eps_T^\wedge),\qquad b=\hat b+\eps_b,
 \end{equation}
+\modifACD{
+Pour utiliser la meilleure formulation du filtrage sur groupe de Lie, il faut définir l'état $X=(T,\beta)$, avec $\beta=-Ad_T[b^\wedge]$. Les relations sur l'erreur deviennent
+\begin{equation}\label{eq:boxplus}
+X=\hat X\exp(\eps^\wedge),\qquad T=\hat T\exp(\eps_T^\wedge),\qquad \alpha=\hat \alpha + Ad_{\hat T} [(J_l(\eps_T) \eps_\alpha)^\wedge].
+\end{equation}
+}
 c'est-à-dire
 \begin{equation}\label{eq:boxplus-detail}
 R=\Rh\,e^{\eps_R^\times},\qquad v=\hat v+\Rh\,\Jl(\eps_R)\,\eps_v,\qquad p=\hat p+\Rh\,\Jl(\eps_R)\,\eps_p,
@@ -229,6 +236,25 @@ A=\begin{bmatrix}
 \qquad
 \Gamma(p)=\frac{\partial g_e}{\partial p}=-\frac{\mu}{|p|^3}\Bigl(I-3\,\frac{pp^\T}{|p|^2}\Bigr).
 \end{equation}
+
+\modifACD{
+Et forcément cela change la matrice A :
+$$
+A=\begin{bmatrix}
+A_1 & I_9 \\
+A_2 A_1 & A_2
+\end{bmatrix}, \text{ avec } A_1=\begin{bmatrix}
+-\tilde\omega^\times & 0 & 0\\
+-\tilde a^\times & -\tilde\omega^\times & \Rh^\T\Gamma(\hat p)\Rh \\
+0 & I & -\tilde\omega^\times
+\end{bmatrix} \text{ et } A_2=ad_{\hat b }^\vee = \begin{bmatrix}
+\hat b_\omega^\times & 0 & 0\\
+\hat b_a^\times & \hat b_\omega^\times & 0 \\
+\hat b_\kappa^\times & 0 & \hat b_\omega^\times
+\end{bmatrix}
+$$
+}
+
 La matrice $A$ ne dépend de l'état estimé que par le gradient de gravité $\Gamma$, de l'ordre de $\mu/R_E^3\approx1{,}5\cdot10^{-6}\ \mathrm{s^{-2}}$~: c'est lui qui porte l'effet Schuler. Sur un pas, $F=e^{A\delta t}$ (développé à l'ordre trois) et la covariance du bruit de processus $Q$ s'obtient avec $\int_0^{\delta t}e^{As}\dd s\,G$. Ces expressions ont été vérifiées par différences finies sur l'application discrète $\Phi$.
 
 Dans cette carte, la jacobienne de la mesure~\eqref{eq:mesure} au point $\eps=0$ est
@@ -377,6 +403,9 @@ Sur un groupe de Lie, les opérations ne commutent pas, et deux effets apparaiss
 y-\hat p=\Rh\,\Jl(\eps_R)\,\eps_p+n=\Rh\bigl(\eps_p+\tfrac12\,\eps_R\times\eps_p+\dots\bigr)+n .
 \end{equation}
 La jacobienne~\eqref{eq:H} néglige le terme $\tfrac12\eps_R\times\eps_p$. On relinéarise donc au point de mise à jour $\eps=\delta$. Comme $\Xh\bp(\delta+\xi)=(\Xh\bp\delta)\bp(\Jr(\delta)\xi)+O(|\xi|^2)$, la jacobienne en $\delta$ est
+
+\modifACD{à quoi correspond le terme $\xi$ ?}
+
 \begin{equation}\label{eq:Hdelta}
 H_\delta=H(\Xh\bp\delta)\,\Jr(\delta),\qquad \Jr(\delta)=\mathrm{diag}\bigl(\Jr^{\SEt}(\delta_T),\,I_6\bigr),\qquad
 \Jr^{\SEt}(\delta_T)=\sum_{k\ge0}\frac{(-1)^k}{(k+1)!}\,\mathrm{ad}_{\delta_T}^k ,
