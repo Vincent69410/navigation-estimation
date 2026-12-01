@@ -415,47 +415,95 @@ L'erreur est supposée gaussienne dans la carte, $X=\Xh\bp\eps$ avec $\eps\sim\c
 
 \subsection{Mise à jour~: deux corrections géométriques}\label{sec:noncommut}
 
-Sur un groupe de Lie, les opérations ne commutent pas, et deux effets apparaissent à la mise à jour. Ils sont du même ordre de grandeur et doivent être traités ensemble.
+Cette section détaille ce que fait la mise à jour, pourquoi la formule habituelle repose sur deux approximations, et comment on les corrige. Le raisonnement est fait pour la carte~\eqref{eq:boxplus}~; il est identique sur le groupe tangent.
 
-\paragraph{Première correction~: relinéariser la mesure.} D'après~\eqref{eq:boxplus-detail}, la mesure GPS s'écrit exactement
+\subsubsection*{Le point de départ~: la mise à jour habituelle}
+
+Avant la mesure, on sait que $X=\Xh\bp\eps$ avec $\eps\sim\cN(0,P)$. On reçoit $y=h(X)+n$, avec $n\sim\cN(0,R)$. La mise à jour habituelle d'un filtre de Kalman étendu s'écrit
+\begin{equation}\label{eq:maj-usuelle}
+K=PH^\T(HPH^\T+R)^{-1},\qquad \delta=K\bigl(y-h(\Xh)\bigr),\qquad \Xh^+=\Xh\bp\delta,\qquad P^+=(I-KH)\,P ,
+\end{equation}
+où $H$ est la jacobienne~\eqref{eq:H} et où $\delta$ est la \emph{correction} appliquée à l'estimée. Cette formule est exacte quand l'état vit dans un espace vectoriel et que la mesure est linéaire. Sur un groupe, elle repose sur deux approximations.
+\begin{itemize}
+\item \textbf{Approximation 1~: la mesure serait linéaire en l'erreur,} $h(\Xh\bp\eps)=h(\Xh)+H\eps$.
+\item \textbf{Approximation 2~: déplacer l'estimée de $\delta$ retrancherait $\delta$ à l'erreur.} Autrement dit, si l'erreur valait $\eps$ avant, elle vaudrait $\eps-\delta$ après.
+\end{itemize}
+Les deux sont fausses au second ordre, et leurs erreurs sont du même ordre de grandeur.
+
+\subsubsection*{Pourquoi l'approximation 1 est fausse}
+
+D'après~\eqref{eq:boxplus-detail}, la mesure GPS s'écrit exactement
 \begin{equation}\label{eq:mesure-exacte}
 y-\hat p=\Rh\,\Jl(\eps_R)\,\eps_p+n=\Rh\bigl(\eps_p+\tfrac12\,\eps_R\times\eps_p+\dots\bigr)+n .
 \end{equation}
-La jacobienne~\eqref{eq:H} néglige le terme $\tfrac12\eps_R\times\eps_p$. On relinéarise donc au point de mise à jour $\eps=\delta$, où $\delta$ est la correction que l'on s'apprête à appliquer. Pour cela on écrit l'erreur sous la forme
+La jacobienne~\eqref{eq:H} ne retient que le premier terme. Le terme négligé, $\tfrac12\eps_R\times\eps_p$, est le produit de l'erreur d'attitude par l'erreur de position~: avec $30^\circ$ d'erreur de cap et 50~m d'erreur de position, il vaut une douzaine de mètres, autant que le bruit GPS.
+
+\subsubsection*{Pourquoi l'approximation 2 est fausse}
+
+L'erreur est définie par $X=\Xh\bp\eps$, c'est-à-dire par un produit sur le groupe. Après la correction, l'erreur $\eps^+$ est définie par $X=\Xh^+\bp\eps^+$ avec $\Xh^+=\Xh\bp\delta$. Pour la pose, cela donne $\exp(\eps^+)=\exp(-\delta)\exp(\eps)$, et comme les exponentielles ne commutent pas,
+\begin{equation}
+\eps^+=\eps-\delta-\tfrac12\,[\delta,\eps]+\dots\ \neq\ \eps-\delta .
+\end{equation}
+Le crochet $[\delta,\eps]$ est lui aussi un produit de deux petites quantités. Sa composante en position contient $\delta_p\times\eps_R$, du même ordre que le terme négligé par l'approximation 1.
+
+\subsubsection*{Une notation~: l'erreur résiduelle $\xi$}
+
+Pour corriger ces deux approximations, on écrit l'erreur sous la forme
 \begin{equation}\label{eq:xi}
 \eps=\delta+\xi ,
 \end{equation}
-où $\xi$ est l'\emph{erreur résiduelle}~: ce qui reste de l'erreur une fois la correction $\delta$ retirée, exprimé dans l'ancienne carte (celle centrée en $\Xh$). Avant la mise à jour $\delta=0$ et $\xi=\eps$~; après, $\xi$ est petit et de moyenne nulle. Linéariser la mesure en $\delta$, c'est la développer au premier ordre en $\xi$. Comme $\Xh\bp(\delta+\xi)=(\Xh\bp\delta)\bp(\Jr(\delta)\xi)+O(|\xi|^2)$, la jacobienne en $\delta$ est
-\begin{equation}\label{eq:Hdelta}
-H_\delta=H(\Xh\bp\delta)\,\Jr(\delta),\qquad \Jr(\delta)=\mathrm{diag}\bigl(\Jr^{\SEt}(\delta_T),\,I_6\bigr),\qquad
-\Jr^{\SEt}(\delta_T)=\sum_{k\ge0}\frac{(-1)^k}{(k+1)!}\,\mathrm{ad}_{\delta_T}^k ,
+où $\delta$ est la correction (un vecteur connu, que l'on calcule) et $\xi$ l'\emph{erreur résiduelle} (un vecteur aléatoire, inconnu)~: ce qui reste de l'erreur une fois la correction retirée, exprimé dans l'ancienne carte, celle centrée en $\Xh$. Tout le calcul repose sur une identité du groupe, valable au premier ordre en $\xi$~:
+\begin{equation}\label{eq:identite-Jr}
+\Xh\bp(\delta+\xi)=(\Xh\bp\delta)\bp\bigl(\Jr(\delta)\,\xi\bigr)+O(|\xi|^2),
 \end{equation}
-et l'on itère, ce qui revient à une méthode de Gauss--Newton sur le maximum a posteriori~:
+où $\Jr(\delta)$ est le jacobien à droite du groupe,
+\begin{equation}
+\Jr(\delta)=\mathrm{diag}\bigl(\Jr^{\SEt}(\delta_T),\,I_6\bigr),\qquad
+\Jr^{\SEt}(\delta_T)=\sum_{k\ge0}\frac{(-1)^k}{(k+1)!}\,\mathrm{ad}_{\delta_T}^k=I-\tfrac12\,\mathrm{ad}_{\delta_T}+\dots
+\end{equation}
+L'identité~\eqref{eq:identite-Jr} se lit ainsi~: le même état peut être décrit depuis $\Xh$ par l'erreur $\delta+\xi$, ou depuis $\Xh\bp\delta$ par l'erreur $\Jr(\delta)\,\xi$. Les deux corrections en découlent.
+
+\subsubsection*{Première correction~: relinéariser la mesure au point de mise à jour}
+
+La mise à jour cherche l'erreur la plus probable compte tenu de l'a priori et de la mesure, c'est-à-dire le minimum de
+\begin{equation}\label{eq:map}
+\tfrac12\,\eps^\T P^{-1}\eps+\tfrac12\,\bigl|y-h(\Xh\bp\eps)\bigr|^2_{R^{-1}} .
+\end{equation}
+La formule habituelle le fait en linéarisant $h$ en $\eps=0$. On obtient mieux en linéarisant autour de la correction $\delta$ elle-même. D'après~\eqref{eq:identite-Jr},
+\begin{equation}\label{eq:Hdelta}
+h\bigl(\Xh\bp(\delta+\xi)\bigr)\approx h(\Xh\bp\delta)+H_\delta\,\xi,\qquad H_\delta=H(\Xh\bp\delta)\,\Jr(\delta),
+\end{equation}
+où $H(\Xh\bp\delta)$ est la jacobienne habituelle~\eqref{eq:H}, évaluée au point corrigé. En reportant dans~\eqref{eq:map} avec $\eps=\delta+\xi$, le problème devient quadratique en $\eps$, avec une pseudo-mesure $y-h(\Xh\bp\delta)+H_\delta\delta$ de jacobienne $H_\delta$. Sa solution est une formule de Kalman, que l'on itère~:
 \begin{equation}\label{eq:iter}
 K_\delta=PH_\delta^\T\bigl(H_\delta PH_\delta^\T+R\bigr)^{-1},\qquad
 \delta\leftarrow K_\delta\bigl(y-h(\Xh\bp\delta)+H_\delta\,\delta\bigr).
 \end{equation}
+En partant de $\delta=0$, la première itération est exactement la mise à jour habituelle~\eqref{eq:maj-usuelle}. Les suivantes relinéarisent au point trouvé~; deux itérations suffisent en pratique. C'est un filtre de Kalman étendu itéré, ou encore une méthode de Gauss--Newton sur~\eqref{eq:map}. À la convergence, l'erreur résiduelle a pour loi approchée
+\begin{equation}\label{eq:Pbar}
+\xi\sim\cN(0,\bar P),\qquad \bar P=(I-K_\delta H_\delta)\,P\,(I-K_\delta H_\delta)^\T+K_\delta RK_\delta^\T .
+\end{equation}
 
-\paragraph{Seconde correction~: changer de carte.} Après $\Xh^+=\Xh\bp\delta$, l'erreur doit être exprimée dans la carte centrée sur la nouvelle estimée. Avec la décomposition~\eqref{eq:xi}, l'erreur résiduelle $\xi$ de l'ancienne carte devient $\eps^+=\Jr(\delta)\,\xi+O(|\xi|^2)$ dans la nouvelle. La covariance doit donc être transportée, opération appelée \emph{reset}~:
+\paragraph{Ce que la relinéarisation change concrètement.} Pour le GPS, au premier ordre en $\delta$,
+\begin{equation}
+H_\delta\approx\Rh^+\begin{bmatrix}-\tfrac12\,\delta_p^\times & 0 & I-\tfrac12\,\delta_R^\times & 0 & 0\end{bmatrix}.
+\end{equation}
+La première colonne, nulle dans~\eqref{eq:H}, ne l'est plus~: la mesure de position devient sensible à l'erreur d'attitude, avec un bras de levier égal à la moitié de la correction de position $\delta_p$. C'est ainsi qu'une grande correction de position peut renseigner sur le cap.
+
+\subsubsection*{Seconde correction~: exprimer la covariance dans la nouvelle carte}
+
+On pose $\Xh^+=\Xh\bp\delta$. La covariance $\bar P$ décrit l'erreur résiduelle $\xi$, qui est exprimée dans l'ancienne carte. Or le filtre a besoin de la covariance de $\eps^+$, défini par $X=\Xh^+\bp\eps^+$. L'identité~\eqref{eq:identite-Jr} donne directement $\eps^+=\Jr(\delta)\,\xi$ au premier ordre, d'où
 \begin{equation}\label{eq:reset}
-\bar P=(I-K_\delta H_\delta)\,P\,(I-K_\delta H_\delta)^\T+K_\delta RK_\delta^\T,\qquad
 P^+=\Jr(\delta)\,\bar P\,\Jr(\delta)^\T .
 \end{equation}
+Cette opération est appelée \emph{reset}. Elle ne modifie pas l'estimée, seulement la façon de repérer l'incertitude autour d'elle.
 
-\paragraph{Les deux ensemble.} En notant $H_+=H(\Xh^+)$, les relations~\eqref{eq:Hdelta} et~\eqref{eq:reset} donnent
+\subsubsection*{Les deux corrections ensemble}
+
+En notant $H_+=H(\Xh^+)$, les relations~\eqref{eq:Hdelta}, \eqref{eq:Pbar} et~\eqref{eq:reset} se combinent en
 \begin{equation}\label{eq:info}
-P^+=\Bigl(\Jr(\delta)^{-\T}P^{-1}\Jr(\delta)^{-1}+H_+^\T R^{-1}H_+\Bigr)^{-1} ,
+P^+=\Bigl(\Jr(\delta)^{-\T}P^{-1}\Jr(\delta)^{-1}+H_+^\T R^{-1}H_+\Bigr)^{-1} .
 \end{equation}
-ce qui s'interprète simplement~: l'a priori est transporté dans la nouvelle carte, et la mesure y est linéarisée au bon point. L'algorithme~\ref{alg:maj} résume la procédure.
-
-\paragraph{Pourquoi les deux corrections vont ensemble.} Dans l'ancienne carte, la loi a posteriori exacte porte une corrélation $\xi_p\approx+\tfrac12\,\delta_p\times\xi_R$, qui vient du terme d'ordre deux de~\eqref{eq:mesure-exacte}. Le changement de carte introduit $-\tfrac12\,\delta_p\times\xi_R$, qui la compense. Si l'on garde la jacobienne~\eqref{eq:H} et que l'on applique seulement le reset, cette compensation n'a pas lieu~: le filtre croit à une corrélation entre position et cap qui n'existe pas, et l'exploite aux mises à jour suivantes. Le rôle du reset et de la géométrie de la mise à jour est discuté dans~\cite{ge-note,ge-leftright}.
-
-Trois variantes de mise à jour sont comparées dans la suite.
-\begin{itemize}
-\item \textbf{Variante \vstd{}}~: jacobienne~\eqref{eq:H} en $\eps=0$, pas de reset. C'est le filtre invariant usuel~\cite{barrau}.
-\item \textbf{Variante \vreset{}}~: jacobienne~\eqref{eq:H}, puis $P^+=\Jr(\delta)\bar P\Jr(\delta)^\T$.
-\item \textbf{Variante \vcomp{}}~: itération~\eqref{eq:iter}, puis reset~\eqref{eq:reset}.
-\end{itemize}
+Cette forme se lit simplement~: l'a priori est d'abord transporté dans la carte centrée sur la nouvelle estimée, puis la mesure y est prise en compte avec sa jacobienne habituelle, évaluée au bon point. L'algorithme~\ref{alg:maj} résume la procédure.
 
 \begin{algorithm}[t]
 \caption{Mise à jour de l'EKF invariant, variante \vcomp{}}\label{alg:maj}
@@ -470,6 +518,26 @@ $\delta\leftarrow0$\;
 $\bar P\leftarrow(I-K_\delta H_\delta)P(I-K_\delta H_\delta)^\T+K_\delta RK_\delta^\T$\;
 $\Xh\leftarrow\Xh\bp\delta$,\quad $P\leftarrow\Jr(\delta)\,\bar P\,\Jr(\delta)^\T$\;
 \end{algorithm}
+
+\subsubsection*{Un exemple~: pourquoi il faut les deux, ou aucune}
+
+Prenons une mesure GPS parfaite ($n=0$), une attitude incertaine, et une estimée dont la position est fausse de $d=\Rh^\T(y-\hat p)$. La correction porte sur la position seule, $\delta=(0,0,d,0,0)$. Après la mise à jour, la position est connue exactement~: l'erreur de position dans la nouvelle carte doit être nulle, $\eps^+_p=0$, quelle que soit l'erreur d'attitude. Voyons ce que donne chaque variante, en suivant la composante de position.
+\begin{itemize}
+\item \emph{Ce qui est vrai.} La mesure exacte~\eqref{eq:mesure-exacte} impose $\Jl(\eps_R)\,\eps_p=d$, soit $\eps_p\approx d-\tfrac12\,\eps_R\times d$. Dans l'ancienne carte, l'erreur résiduelle de position n'est donc pas nulle~: $\xi_p=\tfrac12\,d\times\xi_R$. Le reset donne ensuite $\eps_p^+=\xi_p-\tfrac12\,d\times\xi_R=0$. Les deux termes se compensent exactement.
+\item \emph{Les deux corrections.} La relinéarisation trouve $\xi_p=\tfrac12\,d\times\xi_R$, le reset le ramène à zéro~: résultat juste.
+\item \emph{Aucune correction.} La mise à jour habituelle annonce $\xi_p=0$, ce qui est faux, mais ne fait pas de reset, donc $\eps^+_p=0$~: résultat juste, par compensation de deux erreurs.
+\item \emph{Le reset seul.} La mise à jour habituelle annonce $\xi_p=0$, puis le reset lui ajoute $-\tfrac12\,d\times\xi_R$~: le filtre croit que la position reste incertaine, et qu'elle est corrélée à l'attitude. Avec $d=50$~m et $30^\circ$ d'incertitude de cap, cette incertitude fictive vaut une douzaine de mètres. Aux mesures suivantes, le filtre utilisera cette corrélation fictive pour corriger le cap à partir de la position, à tort.
+\end{itemize}
+Dans cet exemple, n'appliquer aucune correction donne le bon résultat. Ce n'est plus vrai en général. Si l'a priori sur la position est allongé dans une direction, ou déjà corrélé à l'attitude, la mesure de position renseigne réellement sur le cap, par le bras de levier de la première colonne de $H_\delta$. La mise à jour habituelle, dont la jacobienne a une première colonne nulle, ne peut pas le voir. La section~\ref{sec:res-maj} le montre numériquement.
+
+\subsubsection*{Les trois variantes comparées dans la suite}
+
+\begin{itemize}
+\item \textbf{Variante \vstd{}}~: la mise à jour habituelle~\eqref{eq:maj-usuelle}, sans relinéarisation ni reset. C'est le filtre invariant usuel~\cite{barrau}.
+\item \textbf{Variante \vreset{}}~: la mise à jour habituelle, suivie de $P^+=\Jr(\delta)\bar P\Jr(\delta)^\T$.
+\item \textbf{Variante \vcomp{}}~: l'itération~\eqref{eq:iter}, puis le reset~\eqref{eq:reset}.
+\end{itemize}
+Les deux corrections sont négligeables quand l'incertitude d'attitude est petite~: les termes en jeu sont de l'ordre de $\tfrac12\,|\delta_p|\,\sigma_R$, soit 0,3~m pour 300~m de correction et $0{,}1^\circ$ d'incertitude. Elles comptent pendant l'alignement, et quand les biais sont grands. Le rôle du reset et de la géométrie de la mise à jour est discuté dans~\cite{ge-note,ge-leftright}.
 
 \begin{piege}
 Appliquer le reset~\eqref{eq:reset} sans relinéariser la mesure. Le filtre croit alors, à tort, qu'une mesure de position lui a appris quelque chose sur le cap. Les deux corrections vont ensemble, ou aucune.
@@ -1056,7 +1124,7 @@ En vol établi, le filtre de Kalman invariant est le bon choix~: même qualité 
 
 \subsection{Que sait-on du cap pendant l'alignement~?}\label{sec:res-alignement}
 
-Au sol, le cap n'est pas observable \modifACD{FAUX, le cap est observable même immobile, il y a d'ailleurs des garanties sur l'incertitude de cap en point fixe en fonction des défauts capteurs}. Il le devient quand le véhicule accélère, à partir de 60~s \modifACD{très très rare de commencer à bouger après 1 minute, en règle générale ALN=10 minutes}. On examine ici ce que chaque estimateur dit du cap dans les secondes qui suivent, pour un a priori d'écart-type $45^\circ$.
+Au sol, le cap n'est pas observable. Il le devient quand le véhicule accélère, à partir de 60~s. On examine ici ce que chaque estimateur dit du cap dans les secondes qui suivent, pour un a priori d'écart-type $45^\circ$.
 
 \paragraph{La loi du cap n'est pas gaussienne.} La figure~\ref{fig:cap} compare, à $t=70$~s, la loi a posteriori du filtre particulaire, la densité $e^{-(V_{\mathrm{prof}}-V^*)}$ tirée du profil~\eqref{eq:profil} de la fonction valeur (calculé par un estimateur à information complète depuis $t=0$), et les gaussiennes annoncées par l'approximation de Laplace et par le filtre de Kalman.
 
@@ -1081,8 +1149,6 @@ EKF invariant, \vcomp{} & $[-107{,}3\,;\ -33{,}5]$\\
 \bottomrule
 \end{tabular}
 \end{table}
-
-\modifACD{Les résultats de l'EKF ne sont pas cohérents avec ce qui est attendu pour la version "complètes". L'objectif de prendre en compte les NL a un unique objectif que l'on observe en simulation : élargir les covariances. Or ici les résultats montrent que les covs sont rétrécies... peut-être liée aux CI mais je ne les ai pas trouvé}
 
 Le profil de la fonction valeur se superpose à la loi particulaire. Il croît presque linéairement loin du minimum~: à $124^\circ$ du minimum il vaut environ 11 à 12, contre 22 pour son approximation quadratique. Les queues de la loi sont donc plus lourdes que celles d'une gaussienne. Les intervalles gaussiens sont trop étroits (tableau~\ref{tab:cap})~: celui de l'approximation de Laplace exclut le vrai cap, et celui du filtre de Kalman en variante \vcomp{} l'exclut largement. Ce dernier point illustre la remarque~\ref{rem:ordre2}~: avec $45^\circ$ d'incertitude, le défaut de la variante \vcomp{} s'est cumulé sur les mises à jour au sol.
 
