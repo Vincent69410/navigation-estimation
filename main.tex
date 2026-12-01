@@ -1056,7 +1056,7 @@ En vol établi, le filtre de Kalman invariant est le bon choix~: même qualité 
 
 \subsection{Que sait-on du cap pendant l'alignement~?}\label{sec:res-alignement}
 
-Au sol, le cap n'est pas observable. Il le devient quand le véhicule accélère, à partir de 60~s. On examine ici ce que chaque estimateur dit du cap dans les secondes qui suivent, pour un a priori d'écart-type $45^\circ$.
+Au sol, le cap n'est pas observable \modifACD{FAUX, le cap est observable même immobile, il y a d'ailleurs des garanties sur l'incertitude de cap en point fixe en fonction des défauts capteurs}. Il le devient quand le véhicule accélère, à partir de 60~s \modifACD{très très rare de commencer à bouger après 1 minute, en règle générale ALN=10 minutes}. On examine ici ce que chaque estimateur dit du cap dans les secondes qui suivent, pour un a priori d'écart-type $45^\circ$.
 
 \paragraph{La loi du cap n'est pas gaussienne.} La figure~\ref{fig:cap} compare, à $t=70$~s, la loi a posteriori du filtre particulaire, la densité $e^{-(V_{\mathrm{prof}}-V^*)}$ tirée du profil~\eqref{eq:profil} de la fonction valeur (calculé par un estimateur à information complète depuis $t=0$), et les gaussiennes annoncées par l'approximation de Laplace et par le filtre de Kalman.
 
@@ -1081,6 +1081,8 @@ EKF invariant, \vcomp{} & $[-107{,}3\,;\ -33{,}5]$\\
 \bottomrule
 \end{tabular}
 \end{table}
+
+\modifACD{Les résultats de l'EKF ne sont pas cohérents avec ce qui est attendu pour la version "complètes". L'objectif de prendre en compte les NL a un unique objectif que l'on observe en simulation : élargir les covariances. Or ici les résultats montrent que les covs sont rétrécies... peut-être liée aux CI mais je ne les ai pas trouvé}
 
 Le profil de la fonction valeur se superpose à la loi particulaire. Il croît presque linéairement loin du minimum~: à $124^\circ$ du minimum il vaut environ 11 à 12, contre 22 pour son approximation quadratique. Les queues de la loi sont donc plus lourdes que celles d'une gaussienne. Les intervalles gaussiens sont trop étroits (tableau~\ref{tab:cap})~: celui de l'approximation de Laplace exclut le vrai cap, et celui du filtre de Kalman en variante \vcomp{} l'exclut largement. Ce dernier point illustre la remarque~\ref{rem:ordre2}~: avec $45^\circ$ d'incertitude, le défaut de la variante \vcomp{} s'est cumulé sur les mises à jour au sol.
 
